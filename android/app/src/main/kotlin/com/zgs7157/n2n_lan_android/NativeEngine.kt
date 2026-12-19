@@ -6,22 +6,25 @@ import java.io.FileDescriptor
  * n2n v3 原生引擎（NDK/JNI），替换阶段一的占位引擎。
  *
  * 生命周期：
- *   attach：先把 VpnService 注入的 tun fd 交给原生后端，再 nativeStart
- *            完成 edge_init、挂设备句柄并起后台主循环线程；
+ *   attach：先把 VpnService 注入的 tun fd 交给原生后端，注册回调对象，
+ *           再 nativeStart 完成 edge_init、挂设备句柄并起后台主循环线程；
  *   stop  ：停止主循环、回收原生引擎。
  *
- * 阶段一已打通：静态库编译、tun fd 注入、主循环线程、停止回收。
- * 待后续阶段补齐：UDP socket protect、日志桥接、二层/三层适配与领号协议。
+ * 已打通：静态库编译、tun fd 注入、主循环线程、停止回收、UDP socket protect、
+ *         原生日志桥接。待后续阶段补齐：二层/三层适配与领号协议。
  */
 class NativeEngine(private val service: N2NService) : N2NService.TunnelEngine {
 
     private var handle: Long = 0L
+    private var logSink: ((String) -> Unit)? = null
 
     companion object {
         init {
             System.loadLibrary("n2nengine")
         }
     }
+
+    private external fun nativeSetCallback(callback: Any)
 
     private external fun nativeStart(
         community: String,
@@ -42,6 +45,11 @@ class NativeEngine(private val service: N2NService) : N2NService.TunnelEngine {
             onLog("引擎挂载失败：无效的 tun fd")
             return
         }
+
+        logSink = onLog
+
+        // 注册本对象作为原生回调目标（protectFd / log）
+        nativeSetCallback(this)
 
         // 先注入 fd，nativeStart 内的后端从该句柄取设备
         nativeSetFd(0L, fdInt)
@@ -67,6 +75,15 @@ class NativeEngine(private val service: N2NService) : N2NService.TunnelEngine {
             nativeStop(handle)
             handle = 0L
         }
+        logSink = null
+    }
+
+    /** 原生回调：保护出站 supernode UDP socket，避免被自己路由回 tun。 */
+    fun protectFd(fd: Int): Boolean = service.protect(fd)
+
+    /** 原生回调：把原生日志行回传给 Flutter 事件通道。 */
+    fun log(line: String) {
+        logSink?.invoke(line)
     }
 
     /** 反射取 FileDescriptor 内部的 int 句柄。 */

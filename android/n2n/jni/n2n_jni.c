@@ -2,19 +2,24 @@
  * n2n v3 引擎 JNI 封装。
  *
  * 嵌入流程（替代命令行 quick_edge_init）：
- *   1. Kotlin 建立 VpnService 拿到 tun fd，先调 nativeSetFd 注入后端；
- *   2. nativeStart 构造 conf、edge_init、把注入 fd 挂到 eee->device，
- *      起后台线程跑 run_edge_loop；
- *   3. nativeStop 停止主循环、join 线程、edge_term 释放。
+ *   1. Kotlin 建立 VpnService 拿到 tun fd，先 nativeSetFd 注入后端；
+ *   2. nativeSetCallback 注册 Kotlin 回调（protectFd / log）；
+ *   3. nativeStart 构造 conf、edge_init、挂设备句柄、注册 sock_opened
+ *      回调、起后台主循环线程与日志读线程；
+ *   4. nativeStop 停止主循环、回收日志线程、edge_term 释放。
  *
- * 阶段一：打通生命周期与通道；UDP socket protect、日志桥接、
- * 二/三层适配在后续阶段补齐。
+ * 已补齐：
+ *   - UDP socket 经 sock_opened 回调交给 VpnService.protect() 保护；
+ *   - 原生日志经管道读线程回传 Flutter 事件通道。
  */
 
 #include <jni.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <stdio.h>
+#include <sys/socket.h>
 
 #include "n2n.h"
 
@@ -28,16 +33,90 @@ typedef struct {
 /* 后端（tuntap_android.c）注入 tun fd */
 extern void android_tuntap_set_fd(int fd);
 
+static JavaVM    *g_jvm        = NULL;
+static jobject    g_callback    = NULL;
+
+/* 日志管道：写端交给 setTraceFile，读端由日志线程消费 */
+static int        g_log_pipe[2] = {-1, -1};
+static FILE      *g_log_file   = NULL;
+static pthread_t  g_log_thread;
+static int        g_log_running = 0;
+
 static const char *jstr_to_c(JNIEnv *env, jstring js) {
     if (js == NULL) return NULL;
-    const char *s = (*env)->GetStringUTFChars(env, js, NULL);
-    return s; /* 调用方用 ReleaseStringUTFChars 释放 */
+    return (*env)->GetStringUTFChars(env, js, NULL);
+}
+
+static void release_jstr(JNIEnv *env, jstring js, const char *c) {
+    if (js != NULL && c != NULL) {
+        (*env)->ReleaseStringUTFChars(env, js, c);
+    }
 }
 
 static void *loop_thread(void *arg) {
     engine_ctx_t *ctx = (engine_ctx_t *)arg;
     run_edge_loop(ctx->eee);
     return NULL;
+}
+
+/* 新 supernode socket 建好后，回调 Kotlin 用 VpnService.protect() 保护，
+ * 避免隧道 UDP 包被自己路由回 tun。 */
+static void cb_sock_opened(n2n_edge_t *eee) {
+    int fd = edge_get_n2n_socket(eee);
+    if (fd < 0 || g_callback == NULL || g_jvm == NULL) return;
+
+    JNIEnv *env = NULL;
+    if ((*g_jvm)->AttachCurrentThread(g_jvm, &env, NULL) != JNI_OK) return;
+
+    jclass cls = (*env)->GetObjectClass(env, g_callback);
+    jmethodID mid = (*env)->GetMethodID(env, cls, "protectFd", "(I)Z");
+    if (mid != NULL) {
+        (*env)->CallBooleanMethod(env, g_callback, mid, (jint)fd);
+    }
+    (*env)->DeleteLocalRef(env, cls);
+    (*g_jvm)->DetachCurrentThread(g_jvm);
+}
+
+static void *log_reader_thread(void *arg) {
+    (void)arg;
+    if (g_jvm == NULL || g_log_file == NULL) return NULL;
+
+    JNIEnv *env = NULL;
+    if ((*g_jvm)->AttachCurrentThread(g_jvm, &env, NULL) != JNI_OK) return NULL;
+
+    char line[1024];
+    while (g_log_running && fgets(line, sizeof(line), g_log_file) != NULL) {
+        size_t n = strlen(line);
+        while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r')) {
+            line[--n] = '\0';
+        }
+        if (n == 0 || g_callback == NULL) continue;
+
+        jclass cls = (*env)->GetObjectClass(env, g_callback);
+        jmethodID mid = (*env)->GetMethodID(env, cls, "log", "(Ljava/lang/String;)V");
+        if (mid != NULL) {
+            jstring js = (*env)->NewStringUTF(env, line);
+            (*env)->CallVoidMethod(env, g_callback, mid, js);
+            (*env)->DeleteLocalRef(env, js);
+        }
+        (*env)->DeleteLocalRef(env, cls);
+    }
+
+    (*g_jvm)->DetachCurrentThread(g_jvm);
+    return NULL;
+}
+
+JNIEXPORT void JNICALL
+Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeSetCallback(
+        JNIEnv *env, jobject thiz, jobject callback) {
+    (void)thiz;
+    if (g_callback != NULL) {
+        (*env)->DeleteGlobalRef(env, g_callback);
+        g_callback = NULL;
+    }
+    if (callback != NULL) {
+        g_callback = (*env)->NewGlobalRef(env, callback);
+    }
 }
 
 JNIEXPORT jlong JNICALL
@@ -57,11 +136,11 @@ Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeStart(
     const char *sn        = jstr_to_c(env, jsn);
 
     if (!community || !key || !ip || !mask || !sn) {
-        if (community) (*env)->ReleaseStringUTFChars(env, jcommunity, community);
-        if (key)      (*env)->ReleaseStringUTFChars(env, jkey, key);
-        if (ip)       (*env)->ReleaseStringUTFChars(env, jip, ip);
-        if (mask)     (*env)->ReleaseStringUTFChars(env, jmask, mask);
-        if (sn)       (*env)->ReleaseStringUTFChars(env, jsn, sn);
+        release_jstr(env, jcommunity, community);
+        release_jstr(env, jkey, key);
+        release_jstr(env, jip, ip);
+        release_jstr(env, jmask, mask);
+        release_jstr(env, jsn, sn);
         return 0;
     }
 
@@ -106,6 +185,28 @@ Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeStart(
         goto fail_release;
     }
 
+    /* 注册新 socket 保护回调 */
+    n2n_edge_callbacks_t cb;
+    memset(&cb, 0, sizeof(cb));
+    cb.sock_opened = cb_sock_opened;
+    edge_set_callbacks(ctx->eee, &cb);
+
+    /* 日志管道：写端交给上游，读端起线程回传 Kotlin */
+    if (pipe(g_log_pipe) == 0) {
+        g_log_file = fdopen(g_log_pipe[0], "r");
+        if (g_log_file != NULL) {
+            FILE *log_write = fdopen(g_log_pipe[1], "w");
+            if (log_write != NULL) {
+                setTraceFile(log_write);
+                g_log_running = 1;
+                pthread_create(&g_log_thread, NULL, log_reader_thread, NULL);
+            }
+        }
+    }
+
+    /* 保存 JavaVM，供后台线程 attach 回 Kotlin */
+    (*env)->GetJavaVM(env, &g_jvm);
+
     ctx->keep_running_flag = 1;
     ctx->eee->keep_running = &ctx->keep_running_flag;
 
@@ -120,19 +221,18 @@ Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeStart(
     free(conf.encrypt_key);
 
 fail_release:
-    (*env)->ReleaseStringUTFChars(env, jcommunity, community);
-    (*env)->ReleaseStringUTFChars(env, jkey, key);
-    (*env)->ReleaseStringUTFChars(env, jip, ip);
-    (*env)->ReleaseStringUTFChars(env, jmask, mask);
-    (*env)->ReleaseStringUTFChars(env, jsn, sn);
+    release_jstr(env, jcommunity, community);
+    release_jstr(env, jkey, key);
+    release_jstr(env, jip, ip);
+    release_jstr(env, jmask, mask);
+    release_jstr(env, jsn, sn);
     return (jlong)(intptr_t)ctx;
 }
 
 JNIEXPORT void JNICALL
 Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeSetFd(
         JNIEnv *env, jobject thiz, jlong handle, jint fd) {
-    (void)env; (void)thiz;
-    if (handle == 0) return;
+    (void)env; (void)thiz; (void)handle;
     android_tuntap_set_fd((int)fd);
 }
 
@@ -143,6 +243,16 @@ Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeStop(
     if (handle == 0) return;
 
     engine_ctx_t *ctx = (engine_ctx_t *)(intptr_t)handle;
+
+    /* 停日志线程：半关闭写端让 fgets 收到 EOF；pipe[1] 底层 fd 由
+     * edge_term -> closeTraceFile 统一关闭，这里不重复 close。 */
+    g_log_running = 0;
+    if (g_log_pipe[1] >= 0) { shutdown(g_log_pipe[1], SHUT_WR); }
+    if (g_log_thread) {
+        pthread_join(g_log_thread, NULL);
+        g_log_thread = 0;
+    }
+
     if (ctx->started) {
         ctx->keep_running_flag = 0;
         pthread_join(ctx->thread, NULL);
@@ -152,5 +262,13 @@ Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeStop(
         edge_term(ctx->eee);
         ctx->eee = NULL;
     }
+    /* 读端管道：写端已由 edge_term -> closeTraceFile 关闭，这里收掉读端。 */
+    if (g_log_file != NULL) { fclose(g_log_file); g_log_file = NULL; }
+    if (g_log_pipe[0] >= 0) { close(g_log_pipe[0]); g_log_pipe[0] = -1; }
     free(ctx);
+
+    if (g_callback != NULL) {
+        (*env)->DeleteGlobalRef(env, g_callback);
+        g_callback = NULL;
+    }
 }
