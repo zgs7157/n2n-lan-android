@@ -8,17 +8,26 @@ N2N LAN 免 root 安卓端（Flutter 壳 + 原生 VpnService 骨架）。
 - MethodChannel（`n2n_lan/engine`：prepare/connect/stop）与 EventChannel（`n2n_lan/events`：状态/日志）已打通。
 - 原生侧 `N2NService` 继承 `VpnService`：授权 → Builder 配地址/路由/MTU → establish 拿 tun fd → 前台通知 → 生命周期清理；出站 socket 走 `protect()` 保护。
 - Flutter 层：房间码输入/派生参数展示、自建节点与备用公共节点、虚拟 IP、连接状态与日志、配置本地持久化；节点留空时兜底到内置公共节点池，切换后弹出隐私与延迟风险提示。
-- **占位引擎**：VPN 壳已能建链并跑通生命周期；n2n v3 C 引擎（NDK/JNI，从 tun fd 收发 IP 包）尚未接入，当前不会真正加入房间。
+- **n2n v3 原生引擎（NDK/JNI）骨架已接入**：上游 n2n 3.1.1 编入静态库 `libn2n.a`，安卓专用 tuntap 后端 + JNI 生命周期封装编为 `libn2nengine.so` 并打包进 APK；`NativeEngine` 完成 edge_init / 主循环线程 / 停止回收。
+
+### 引擎阶段待补齐
+
+- UDP socket 经 `protect()` 保护，避免隧道流量被自己回环进 tun。
+- 原生日志桥接到 Flutter 事件通道。
+- 二层以太网帧 ↔ 三层 IP 包适配（伪 MAC/ARP 映射），对接 VpnService 三层 tun。
+- 好友侧向房主 `10.x.0.1:23336` 领号，分配房间内唯一虚拟 IP。
+- 真机联调，与电脑端房间互通验证。
 
 ## 路线
 
 安卓不直接打开 `/dev/net/tun`（那需要 root），而是由系统 `VpnService` 建立三层 tun 接口、把已授权 fd 交给原生/JNI 层跑 edge。
 
-### 待接入（引擎阶段）
+### 原生引擎结构
 
-- 拉取上游 ntop/n2n（GPL-3.0）v3 源码，NDK 交叉编译 arm64/armv7 `.so`。
-- JNI 封装 edge 生命周期：从 tun fd 读 IP 包 → 加密封装 → 经 `protect()` 保护的 UDP socket 发往 supernode/对端；反向写回 tun fd。
-- 好友侧向房主 `10.x.0.1` 领号，分配房间内唯一虚拟 IP。
+- `android/n2n/src`、`android/n2n/include`：上游 n2n 3.1.1 源码（裁剪 supernode 守护进程、端口映射子模块与平台 tuntap 后端）。
+- `android/n2n/jni/tuntap_android.c`：安卓专用 tuntap 后端，复用 VpnService 注入的 fd，不打开 `/dev/net/tun`。
+- `android/n2n/jni/n2n_jni.c`：JNI 封装 edge 生命周期（`edge_init` → `run_edge_loop` 后台线程 → `edge_term`）。
+- `android/app/.../NativeEngine.kt`：Kotlin 侧引擎，加载 `libn2nengine.so` 并对接通道。
 
 ## 本地构建
 

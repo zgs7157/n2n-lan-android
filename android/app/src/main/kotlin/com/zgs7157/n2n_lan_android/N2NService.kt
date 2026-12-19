@@ -128,9 +128,9 @@ class N2NService : VpnService() {
 
         startForegroundNotification()
 
-        // 引擎接入点：阶段 4 在此把 tun fd 交给 n2n v3 edge。
+        // 引擎接入点：n2n v3 原生引擎（NDK/JNI），tun fd 交给原生后端收发。
         val eng = engine ?: run {
-            engine = PlaceholderEngine(this)
+            engine = NativeEngine(this)
             engine!!
         }
         eng.attach(fd.fileDescriptor, cfg) { line -> listener?.onLog(line) }
