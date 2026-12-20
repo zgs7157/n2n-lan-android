@@ -12,12 +12,11 @@ N2N LAN 免 root 安卓端（Flutter 壳 + 原生 VpnService 骨架）。
 - **UDP socket protect 已接入**：`sock_opened` 回调在新 supernode socket 建好后，经 JNI 回传 fd，由 `VpnService.protect()` 保护，避免隧道流量被自己回环进 tun。
 - **原生日志桥接已接入**：日志经管道读线程回传 Kotlin `log()`，再转发 Flutter 事件通道。
 - **二/三层适配桥已实现**：后端在 read 时给三层 IP 包补伪以太头（目的 MAC 广播、源 MAC 本机、type 按 IPv4/IPv6 判定），write 时剥掉以太头只写 IP 包；非 IP（ARP 等）二层帧丢弃。
-- **领号客户端组件已入库**（`IpAssigner.kt`）：协议与电脑端逐字对齐（`N2NLANIP|REQ/OK|码|mid/IP`，端口 23336，绑自己虚拟 IP，不 protect）；好友侧领号与换号重连编排、房主侧发号待真机联调。
+- **领号与发号编排已落地**：好友侧 `IpAssigner` 向房主 `<subnet>.1:23336` 领号，拿到不同且合法的 IP 即停引擎、用新 IP 重建 tun 重连；房主侧 `IpAllocatorServer` 绑 `.1:23336` 按机器标识固定尾号回 OK。协议与电脑端逐字对齐，machine_id 持久化本地。
 
 ### 引擎阶段待补齐
 
-- 领号重连编排：好友连入后异步领号，拿到不同且合法的 IP 即停引擎、用新 IP 重建 tun 再起；房主侧发号服务。
-- 真机联调，与电脑端房间互通验证（本机无真机，上述隧道链路尚未真机验证）。
+- 真机联调，与电脑端房间互通验证（本机内存紧张、模拟器尚未跑通，上述隧道链路与领号/发号均未真机验证）。
 
 ## 路线
 

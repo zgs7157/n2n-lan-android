@@ -15,6 +15,7 @@ import java.io.FileDescriptor
  * 隧道配置（与电脑端 edge 启动参数口径对齐）。
  *
  * @property community n2n community，形如 room-xxxx-xxxx
+ * @property code 8 位房间码，用于领号报文
  * @property key 16 位传输密钥
  * @property localIp 本机虚拟 IP，形如 10.30.0.2
  * @property subnet 虚拟网段，形如 10.30.0
@@ -23,6 +24,7 @@ import java.io.FileDescriptor
  */
 data class TunnelConfig(
     val community: String,
+    val code: String,
     val key: String,
     val localIp: String,
     val subnet: String,
@@ -61,6 +63,7 @@ class N2NService : VpnService() {
     private var tunFd: ParcelFileDescriptor? = null
     private var engine: TunnelEngine? = null
     private var config: TunnelConfig? = null
+    private var allocatorServer: IpAllocatorServer? = null
 
     /** 状态 / 日志回调，由 MainActivity 注册。 */
     var listener: Listener? = null
@@ -87,6 +90,7 @@ class N2NService : VpnService() {
                 if (map != null) {
                     val cfg = TunnelConfig(
                         community = map["community"] as? String ?: "",
+                        code = map["code"] as? String ?: "",
                         key = map["key"] as? String ?: "",
                         localIp = map["localIp"] as? String ?: "",
                         subnet = map["subnet"] as? String ?: "",
@@ -136,6 +140,54 @@ class N2NService : VpnService() {
         eng.attach(fd.fileDescriptor, cfg) { line -> listener?.onLog(line) }
 
         listener?.onState(TunnelState.CONNECTED, "隧道已建立：${cfg.community}（${cfg.localIp}）")
+
+        // 房主占用 .1，起发号服务；好友异步向房主领号，拿到不同且合法的 IP 就换号重连。
+        if (cfg.localIp == "${cfg.subnet}.1") {
+            allocatorServer = IpAllocatorServer(cfg.subnet, cfg.code).also { it.start() }
+        } else {
+            startIpAllocation(cfg)
+        }
+    }
+
+    /** 好友领号：向房主 `<subnet>.1:23336` 申请房间内唯一虚拟 IP。 */
+    private fun startIpAllocation(cfg: TunnelConfig) {
+        // 房主固定占用 .1，不参与领号
+        if (cfg.localIp == "${cfg.subnet}.1") return
+        val mid = machineId()
+        Thread {
+            val allocator = IpAssigner(cfg.subnet, cfg.code, mid)
+            val newIp = allocator.requestIp(cfg.localIp)
+            if (newIp != null && isValidIp(newIp) && newIp != cfg.localIp) {
+                switchToIp(cfg, newIp)
+            }
+        }.start()
+    }
+
+    /** 房主发了别的号：停引擎、用新 IP 重建 tun 后再起（同一房间、同一节点）。 */
+    private fun switchToIp(oldCfg: TunnelConfig, newIp: String) {
+        listener?.onLog("分配到虚拟 IP $newIp，正在换号重连")
+        stopTunnelInternal(notify = false)
+        startTunnel(oldCfg.copy(localIp = newIp))
+    }
+
+    /** 本机稳定标识：首次生成 16 位 hex 持久化，与电脑端 machine_id 同义。 */
+    private fun machineId(): String {
+        val prefs = getSharedPreferences("n2n_lan", MODE_PRIVATE)
+        val existing = prefs.getString("machine_id", "") ?: ""
+        if (existing.length >= 8) return existing
+        val bytes = ByteArray(8)
+        java.security.SecureRandom().nextBytes(bytes)
+        val mid = bytes.joinToString("") { "%02x".format(it) }
+        prefs.edit().putString("machine_id", mid).apply()
+        return mid
+    }
+
+    /** 与电脑端 validate_ip 对齐：10.x.0.h，x∈[2,254]，h∈[1,254]。 */
+    private fun isValidIp(ip: String): Boolean {
+        val m = Regex("^10\\.(\\d{1,3})\\.0\\.(\\d{1,3})$").matchEntire(ip) ?: return false
+        val x = m.groupValues[1].toInt()
+        val h = m.groupValues[2].toInt()
+        return x in 2..254 && h in 1..254
     }
 
     /** 停止隧道并释放 fd。 */
@@ -144,6 +196,8 @@ class N2NService : VpnService() {
     }
 
     private fun stopTunnelInternal(notify: Boolean) {
+        try { allocatorServer?.stop() } catch (_: Throwable) {}
+        allocatorServer = null
         try { engine?.stop() } catch (_: Throwable) {}
         engine = null
         try { tunFd?.close() } catch (_: Throwable) {}

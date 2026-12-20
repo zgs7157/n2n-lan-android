@@ -85,6 +85,7 @@ class N2nEngine {
   }) async {
     await _channel.invokeMethod('connect', {
       'community': params.community,
+      'code': params.code,
       'key': params.key,
       'ip': localIp,
       'subnet': params.subnet,
