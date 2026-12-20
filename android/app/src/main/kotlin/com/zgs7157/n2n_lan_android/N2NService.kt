@@ -7,7 +7,10 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import java.io.FileDescriptor
 
@@ -55,9 +58,14 @@ class N2NService : VpnService() {
         private const val CHANNEL_ID = "n2n_lan_tunnel"
         private const val NOTIF_ID = 1001
 
+        private const val TAG = "n2n_lan"
+
         /** 当前运行的服务实例，供 Activity 注册回调。 */
         @Volatile
         var instance: N2NService? = null
+
+        /** 服务实例创建后回调，供 MainActivity 回绑 listener（服务晚于页面启动）。 */
+        var onInstanceCreated: ((N2NService) -> Unit)? = null
     }
 
     private var tunFd: ParcelFileDescriptor? = null
@@ -68,6 +76,17 @@ class N2NService : VpnService() {
     /** 状态 / 日志回调，由 MainActivity 注册。 */
     var listener: Listener? = null
 
+    /** 主线程 Handler：原生引擎回调跑在子线程，EventChannel 必须在主线程派发。 */
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun emitState(state: TunnelState, message: String) {
+        mainHandler.post { listener?.onState(state, message) }
+    }
+
+    private fun emitLog(line: String) {
+        mainHandler.post { listener?.onLog(line) }
+    }
+
     interface Listener {
         fun onState(state: TunnelState, message: String)
         fun onLog(line: String)
@@ -76,6 +95,8 @@ class N2NService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        onInstanceCreated?.invoke(this)
+        Log.d(TAG, "N2NService onCreate")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -109,7 +130,7 @@ class N2NService : VpnService() {
     private fun startTunnel(cfg: TunnelConfig) {
         stopTunnelInternal(notify = false)
         config = cfg
-        listener?.onState(TunnelState.CONNECTING, "正在建立隧道 ${cfg.community} …")
+        emitState(TunnelState.CONNECTING, "正在建立隧道 ${cfg.community} …")
 
         val builder = Builder()
         builder.setMtu(cfg.mtu)
@@ -121,14 +142,15 @@ class N2NService : VpnService() {
         val fd = try {
             builder.establish()
         } catch (t: Throwable) {
-            listener?.onState(TunnelState.FAILED, "建立虚拟网卡失败：${t.message}")
+            emitState(TunnelState.FAILED, "建立虚拟网卡失败：${t.message}")
             return
         }
         if (fd == null) {
-            listener?.onState(TunnelState.FAILED, "建立虚拟网卡失败：系统返回空 fd")
+            emitState(TunnelState.FAILED, "建立虚拟网卡失败：系统返回空 fd")
             return
         }
         tunFd = fd
+        Log.d(TAG, "tun fd established, ip=${cfg.localIp} mtu=${cfg.mtu} community=${cfg.community}")
 
         startForegroundNotification()
 
@@ -137,9 +159,11 @@ class N2NService : VpnService() {
             engine = NativeEngine(this)
             engine!!
         }
-        eng.attach(fd.fileDescriptor, cfg) { line -> listener?.onLog(line) }
+        Log.d(TAG, "attaching native engine…")
+        eng.attach(fd.fd, cfg) { line -> emitLog(line) }
+        Log.d(TAG, "native engine attach returned")
 
-        listener?.onState(TunnelState.CONNECTED, "隧道已建立：${cfg.community}（${cfg.localIp}）")
+        emitState(TunnelState.CONNECTED, "隧道已建立：${cfg.community}（${cfg.localIp}）")
 
         // 房主占用 .1，起发号服务；好友异步向房主领号，拿到不同且合法的 IP 就换号重连。
         if (cfg.localIp == "${cfg.subnet}.1") {
@@ -165,7 +189,7 @@ class N2NService : VpnService() {
 
     /** 房主发了别的号：停引擎、用新 IP 重建 tun 后再起（同一房间、同一节点）。 */
     private fun switchToIp(oldCfg: TunnelConfig, newIp: String) {
-        listener?.onLog("分配到虚拟 IP $newIp，正在换号重连")
+        emitLog("分配到虚拟 IP $newIp，正在换号重连")
         stopTunnelInternal(notify = false)
         startTunnel(oldCfg.copy(localIp = newIp))
     }
@@ -198,12 +222,16 @@ class N2NService : VpnService() {
     private fun stopTunnelInternal(notify: Boolean) {
         try { allocatorServer?.stop() } catch (_: Throwable) {}
         allocatorServer = null
-        try { engine?.stop() } catch (_: Throwable) {}
+        val eng = engine
         engine = null
+        // 引擎停止需 join 主循环线程，放到后台线程执行，避免阻塞主线程造成 ANR。
+        Thread {
+            try { eng?.stop() } catch (_: Throwable) {}
+        }.start()
         try { tunFd?.close() } catch (_: Throwable) {}
         tunFd = null
         stopForeground(STOP_FOREGROUND_REMOVE)
-        if (notify) listener?.onState(TunnelState.STOPPED, "已断开")
+        if (notify) emitState(TunnelState.STOPPED, "已断开")
         config = null
     }
 
@@ -251,7 +279,7 @@ class N2NService : VpnService() {
 
     /** 引擎抽象：阶段 4 替换为 n2n v3 原生实现。 */
     interface TunnelEngine {
-        fun attach(fd: FileDescriptor, cfg: TunnelConfig, onLog: (String) -> Unit)
+        fun attach(fd: Int, cfg: TunnelConfig, onLog: (String) -> Unit)
         fun stop()
     }
 }

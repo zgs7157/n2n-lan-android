@@ -20,8 +20,12 @@
 #include <unistd.h>
 #include <stdio.h>
 #include <sys/socket.h>
+#include <android/log.h>
 
 #include "n2n.h"
+
+#define N2N_TAG "n2n_jni"
+#define NLOG(...) __android_log_print(ANDROID_LOG_DEBUG, N2N_TAG, __VA_ARGS__)
 
 typedef struct {
     n2n_edge_t *eee;
@@ -63,6 +67,7 @@ static void *loop_thread(void *arg) {
  * 避免隧道 UDP 包被自己路由回 tun。 */
 static void cb_sock_opened(n2n_edge_t *eee) {
     int fd = edge_get_n2n_socket(eee);
+    NLOG("cb_sock_opened fd=%d", fd);
     if (fd < 0 || g_callback == NULL || g_jvm == NULL) return;
 
     JNIEnv *env = NULL;
@@ -79,6 +84,7 @@ static void cb_sock_opened(n2n_edge_t *eee) {
 
 static void *log_reader_thread(void *arg) {
     (void)arg;
+    NLOG("log_reader_thread started");
     if (g_jvm == NULL || g_log_file == NULL) return NULL;
 
     JNIEnv *env = NULL;
@@ -92,6 +98,7 @@ static void *log_reader_thread(void *arg) {
         }
         if (n == 0 || g_callback == NULL) continue;
 
+        NLOG("trace> %s", line);
         jclass cls = (*env)->GetObjectClass(env, g_callback);
         jmethodID mid = (*env)->GetMethodID(env, cls, "log", "(Ljava/lang/String;)V");
         if (mid != NULL) {
@@ -107,7 +114,7 @@ static void *log_reader_thread(void *arg) {
 }
 
 JNIEXPORT void JNICALL
-Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeSetCallback(
+Java_com_zgs7157_n2n_1lan_1android_NativeEngine_nativeSetCallback(
         JNIEnv *env, jobject thiz, jobject callback) {
     (void)thiz;
     if (g_callback != NULL) {
@@ -120,7 +127,7 @@ Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeSetCallback(
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeStart(
+Java_com_zgs7157_n2n_1lan_1android_NativeEngine_nativeStart(
         JNIEnv *env, jobject thiz,
         jstring jcommunity, jstring jkey,
         jstring jip, jstring jmask,
@@ -144,6 +151,8 @@ Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeStart(
         return 0;
     }
 
+    NLOG("nativeStart community=%s key=%s ip=%s sn=%s", community, key, ip, sn);
+
     edge_init_conf_defaults(&conf);
 
     strncpy((char *)conf.community_name, community, N2N_COMMUNITY_SIZE - 1);
@@ -157,20 +166,47 @@ Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeStart(
     conf.drop_multicast = 0;
     conf.allow_p2p      = 1;
 
-    if (edge_conf_add_supernode(&conf, sn) != 0) {
+    /* supernode 列表：入参以逗号分隔，逐个加入 conf，引擎在候选间自动切换。
+     * 手动扫描逗号，不使用 strtok（上游 DNS 解析链可能污染其静态状态）。 */
+    {
+        char sn_buf[512];
+        strncpy(sn_buf, sn, sizeof(sn_buf) - 1);
+        sn_buf[sizeof(sn_buf) - 1] = '\0';
+        char *p = sn_buf;
+        while (*p != '\0') {
+            char *start = p;
+            while (*p != '\0' && *p != ',') p++;
+            char save = *p;
+            *p = '\0';
+            while (*start == ' ' || *start == '\t') start++;
+            if (*start != '\0') {
+                if (edge_conf_add_supernode(&conf, start) != 0) {
+                    NLOG("edge_conf_add_supernode FAILED sn=%s", start);
+                } else {
+                    NLOG("supernode added: %s", start);
+                }
+            }
+            if (save == ',') p++;
+        }
+    }
+    if (conf.sn_num == 0) {
+        NLOG("no supernode configured");
         free(conf.encrypt_key);
         goto fail_release;
     }
 
     if (edge_verify_conf(&conf) != 0) {
+        NLOG("edge_verify_conf FAILED");
         free(conf.encrypt_key);
         goto fail_release;
     }
+    NLOG("conf verified");
 
     engine_ctx_t *ctx = (engine_ctx_t *)calloc(1, sizeof(engine_ctx_t));
     if (!ctx) goto fail_release;
 
     ctx->eee = edge_init(&conf, &rv);
+    NLOG("edge_init returned eee=%p rv=%d", (void *)ctx->eee, rv);
     if (!ctx->eee) {
         free(ctx);
         free(conf.encrypt_key);
@@ -178,8 +214,10 @@ Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeStart(
     }
 
     /* 把注入的 tun fd 挂到设备句柄（后端从 g_injected_fd 取） */
-    if (tuntap_open(&ctx->eee->device, "n2n0", "static",
-                    (char *)ip, (char *)mask, NULL, (int)jmtu, 0) < 0) {
+    int tap_rc = tuntap_open(&ctx->eee->device, "n2n0", "static",
+                    (char *)ip, (char *)mask, NULL, (int)jmtu, 0);
+    NLOG("tuntap_open rc=%d", tap_rc);
+    if (tap_rc < 0) {
         edge_term(ctx->eee);
         free(ctx);
         free(conf.encrypt_key);
@@ -211,13 +249,16 @@ Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeStart(
     ctx->keep_running_flag = 1;
     ctx->eee->keep_running = &ctx->keep_running_flag;
 
-    if (pthread_create(&ctx->thread, NULL, loop_thread, ctx) != 0) {
+    int thr_rc = pthread_create(&ctx->thread, NULL, loop_thread, ctx);
+    NLOG("loop_thread pthread_create rc=%d", thr_rc);
+    if (thr_rc != 0) {
         edge_term(ctx->eee);
         free(ctx);
         free(conf.encrypt_key);
         goto fail_release;
     }
     ctx->started = 1;
+    NLOG("engine started, ctx=%p", (void *)ctx);
 
     free(conf.encrypt_key);
 
@@ -231,14 +272,14 @@ fail_release:
 }
 
 JNIEXPORT void JNICALL
-Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeSetFd(
+Java_com_zgs7157_n2n_1lan_1android_NativeEngine_nativeSetFd(
         JNIEnv *env, jobject thiz, jlong handle, jint fd) {
     (void)env; (void)thiz; (void)handle;
     android_tuntap_set_fd((int)fd);
 }
 
 JNIEXPORT void JNICALL
-Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeStop(
+Java_com_zgs7157_n2n_1lan_1android_NativeEngine_nativeStop(
         JNIEnv *env, jobject thiz, jlong handle) {
     (void)env; (void)thiz;
     if (handle == 0) return;

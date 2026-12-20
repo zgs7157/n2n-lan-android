@@ -140,12 +140,13 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
-    // 节点：用户自建优先；为空则兜底到内置公共节点池。
+    // 节点：用户自建优先；为空则兜底到内置公共节点池（整池作为候选列表下发）。
     var node = _nodeCtrl.text.trim();
     _usedFallback = false;
     if (node.isEmpty) {
-      node = PublicNodes.pick(_customNodes) ?? '';
-      _usedFallback = node.isNotEmpty;
+      final pool = PublicNodes.candidates(_customNodes);
+      node = pool.join(',');
+      _usedFallback = pool.isNotEmpty;
     }
     if (node.isEmpty) {
       setState(() => _log = '未找到可用节点：请填写自建 supernode，或检查网络后重试。');

@@ -1,6 +1,6 @@
 package com.zgs7157.n2n_lan_android
 
-import java.io.FileDescriptor
+import android.util.Log
 
 /**
  * n2n v3 原生引擎（NDK/JNI），替换阶段一的占位引擎。
@@ -19,8 +19,15 @@ class NativeEngine(private val service: N2NService) : N2NService.TunnelEngine {
     private var logSink: ((String) -> Unit)? = null
 
     companion object {
+        private const val TAG = "n2n_engine"
+
         init {
-            System.loadLibrary("n2nengine")
+            try {
+                System.loadLibrary("n2nengine")
+                Log.d(TAG, "loadLibrary n2nengine OK")
+            } catch (t: Throwable) {
+                Log.d(TAG, "loadLibrary FAILED: ${t.javaClass.name}: ${t.message}")
+            }
         }
     }
 
@@ -39,12 +46,12 @@ class NativeEngine(private val service: N2NService) : N2NService.TunnelEngine {
 
     private external fun nativeStop(handle: Long)
 
-    override fun attach(fd: FileDescriptor, cfg: TunnelConfig, onLog: (String) -> Unit) {
-        val fdInt = fd.toIntFd()
-        if (fdInt < 0) {
+    override fun attach(fd: Int, cfg: TunnelConfig, onLog: (String) -> Unit) {
+        if (fd < 0) {
             onLog("引擎挂载失败：无效的 tun fd")
             return
         }
+        Log.d(TAG, "attach fd=$fd community=${cfg.community}")
 
         logSink = onLog
 
@@ -52,7 +59,7 @@ class NativeEngine(private val service: N2NService) : N2NService.TunnelEngine {
         nativeSetCallback(this)
 
         // 先注入 fd，nativeStart 内的后端从该句柄取设备
-        nativeSetFd(0L, fdInt)
+        nativeSetFd(0L, fd)
 
         handle = nativeStart(
             community = cfg.community,
@@ -62,6 +69,7 @@ class NativeEngine(private val service: N2NService) : N2NService.TunnelEngine {
             mtu = cfg.mtu,
             supernode = cfg.supernode,
         )
+        Log.d(TAG, "nativeStart returned handle=$handle")
 
         if (handle == 0L) {
             onLog("n2n 引擎启动失败：edge_init 未返回实例")
@@ -84,16 +92,5 @@ class NativeEngine(private val service: N2NService) : N2NService.TunnelEngine {
     /** 原生回调：把原生日志行回传给 Flutter 事件通道。 */
     fun log(line: String) {
         logSink?.invoke(line)
-    }
-
-    /** 反射取 FileDescriptor 内部的 int 句柄。 */
-    private fun FileDescriptor.toIntFd(): Int {
-        return try {
-            val field = FileDescriptor::class.java.getDeclaredField("fd")
-            field.isAccessible = true
-            field.getInt(this)
-        } catch (_: Throwable) {
-            -1
-        }
     }
 }

@@ -87,7 +87,7 @@ class N2nEngine {
       'community': params.community,
       'code': params.code,
       'key': params.key,
-      'ip': localIp,
+      'localIp': localIp,
       'subnet': params.subnet,
       'supernode': supernode,
       'mtu': mtu,

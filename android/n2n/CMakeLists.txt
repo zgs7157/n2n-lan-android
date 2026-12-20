@@ -63,4 +63,4 @@ add_library(n2nengine SHARED
     ${CMAKE_CURRENT_SOURCE_DIR}/jni/n2n_jni.c
 )
 
-target_link_libraries(n2nengine n2n)
+target_link_libraries(n2nengine n2n log)

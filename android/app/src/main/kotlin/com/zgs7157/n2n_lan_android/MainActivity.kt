@@ -50,6 +50,7 @@ class MainActivity : FlutterActivity(), N2NService.Listener {
             setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
                     events = sink
+                    N2NService.onInstanceCreated = { svc -> svc.listener = this@MainActivity }
                     N2NService.instance?.listener = this@MainActivity
                 }
 
