@@ -153,7 +153,8 @@ Java_com_zgs7157_n2n_lan_android_NativeEngine_nativeStart(
     conf.transop_id    = N2N_TRANSFORM_ID_AES;
     conf.compression   = N2N_COMPRESSION_ID_NONE;
     conf.header_encryption = HEADER_ENCRYPTION_NONE;
-    conf.drop_multicast = 1;
+    /* 与 PC 端 `-E` 对齐：接受组播/广播 MAC，不在 edge 层丢弃发现包。 */
+    conf.drop_multicast = 0;
     conf.allow_p2p      = 1;
 
     if (edge_conf_add_supernode(&conf, sn) != 0) {
