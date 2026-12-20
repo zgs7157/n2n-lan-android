@@ -21,9 +21,29 @@
 #include <unistd.h>
 #include <string.h>
 #include <arpa/inet.h>
+#include <android/log.h>
+
+#define TAP_TAG "n2n_tap"
+#define TLOG(...) __android_log_print(ANDROID_LOG_DEBUG, TAP_TAG, __VA_ARGS__)
 
 /* VpnService 注入的 tun fd；< 0 表示尚未注入。 */
 static int g_injected_fd = -1;
+
+/*
+ * 主动待发帧队列（单槽）：三层 tun 内核不处理 ARP，当对端发来指向本机的
+ * ARP 请求时，后端在此伪造一条 ARP reply，挂到队列；下次 tuntap_read 优先
+ * 把它交给上游发出。n2n 主循环为单线程轮询，读写在同一线程，无需加锁。
+ */
+#define TXQ_FRAME_SIZE (ETH_FRAMESIZE + 28)
+static unsigned char g_txq[TXQ_FRAME_SIZE];
+static int g_txq_len = 0;
+
+/* ARP 报文在以太帧内的偏移（以太网 ARP，IPv4）。 */
+#define ARP_OFF_OPCODE   6
+#define ARP_OFF_SHA      8
+#define ARP_OFF_SPA      14
+#define ARP_OFF_THA      18
+#define ARP_OFF_TPA      20
 
 void android_tuntap_set_fd(int fd) {
     g_injected_fd = fd;
@@ -80,6 +100,15 @@ int tuntap_read(struct tuntap_dev *tuntap, unsigned char *buf, int len) {
         return -1;
     }
 
+    /* 优先送出后端主动构造的应答帧（ARP reply）。 */
+    if (g_txq_len > 0) {
+        const int n = g_txq_len;
+        memcpy(buf, g_txq, (size_t)n);
+        g_txq_len = 0;
+        TLOG("read %d queued reply frame", n);
+        return n;
+    }
+
     /* IP 包放进以太头之后的位置 */
     unsigned char *ip = buf + ETH_FRAMESIZE;
     int ip_len = (int)read(tuntap->fd, ip, (size_t)(len - ETH_FRAMESIZE));
@@ -95,8 +124,12 @@ int tuntap_read(struct tuntap_dev *tuntap, unsigned char *buf, int len) {
         type = htons(0x86dd); /* IPv6 */
     } else {
         traceEvent(TRACE_WARNING, "drop non-IP tun packet (ver=%u)", ver);
+        TLOG("read drop non-IP ver=%u", ver);
         return -1;
     }
+
+    static int read_cnt = 0;
+    if (++read_cnt <= 5 || read_cnt % 20 == 0) TLOG("read %d ip_len=%d ver=%u", read_cnt, ip_len, ver);
 
     ether_hdr_t *eh = (ether_hdr_t *)buf;
     /* 目的 MAC：广播伪 MAC，交由上游按广播发给已知 peers */
@@ -119,11 +152,53 @@ int tuntap_write(struct tuntap_dev *tuntap, unsigned char *buf, int len) {
 
     ether_hdr_t *eh = (ether_hdr_t *)buf;
     const uint16_t type = ntohs(eh->type);
+
+    static int write_cnt = 0;
     if (type != 0x0800 && type != 0x86dd) {
-        /* ARP / 其他二层帧，三层 tun 不处理，静默丢弃 */
-        traceEvent(TRACE_DEBUG, "drop non-IP ether frame type=0x%04x", type);
+        /*
+         * 非 IP 二层帧：三层 tun 内核不处理。这里仅代理应答指向本机的
+         * ARP 请求，其余（ARP reply、其他协议）静默丢弃。
+         */
+        if (type == 0x0806 && len >= ETH_FRAMESIZE + 28 && tuntap->ip_addr != 0) {
+            unsigned char *arp = buf + ETH_FRAMESIZE;
+            const uint16_t opcode = ntohs(*(uint16_t *)(arp + ARP_OFF_OPCODE));
+            if (opcode == 1 /* ARP request */ &&
+                memcmp(arp + ARP_OFF_TPA, &tuntap->ip_addr, 4) == 0) {
+                unsigned char *q = g_txq;
+                ether_hdr_t *qeh = (ether_hdr_t *)q;
+                unsigned char *qarp = q + ETH_FRAMESIZE;
+
+                /* 以太头：应答给请求方，源为本机 MAC。 */
+                memcpy(qeh->dhost, eh->shost, ETH_ADDR_LEN);
+                memcpy(qeh->shost, tuntap->mac_addr, ETH_ADDR_LEN);
+                qeh->type = htons(0x0806);
+
+                /* ARP 报文：硬件/协议类型、长度、操作码 reply。 */
+                *(uint16_t *)(qarp + 0) = htons(1);                 /* htype */
+                *(uint16_t *)(qarp + 2) = htons(0x0800);           /* ptype */
+                qarp[4] = 6;                                       /* hlen */
+                qarp[5] = 4;                                       /* plen */
+                *(uint16_t *)(qarp + ARP_OFF_OPCODE) = htons(2);   /* reply */
+
+                /* 发送方 = 本机，目标 = 请求方。 */
+                memcpy(qarp + ARP_OFF_SHA, tuntap->mac_addr, ETH_ADDR_LEN);
+                memcpy(qarp + ARP_OFF_SPA, &tuntap->ip_addr, 4);
+                memcpy(qarp + ARP_OFF_THA, arp + ARP_OFF_SHA, ETH_ADDR_LEN);
+                memcpy(qarp + ARP_OFF_TPA, arp + ARP_OFF_SPA, 4);
+
+                g_txq_len = ETH_FRAMESIZE + 28;
+                char ipbuf[16];
+                TLOG("ARP reply queued for ip %s", intoa(ntohl(tuntap->ip_addr), ipbuf, sizeof(ipbuf)));
+                traceEvent(TRACE_DEBUG, "android tuntap: ARP reply queued");
+            }
+        } else {
+            TLOG("write drop non-IP type=0x%04x len=%d", type, len);
+            traceEvent(TRACE_DEBUG, "drop non-IP ether frame type=0x%04x", type);
+        }
         return len;
     }
+
+    if (++write_cnt <= 5 || write_cnt % 20 == 0) TLOG("write %d ip_len=%d type=0x%04x", write_cnt, len - ETH_FRAMESIZE, type);
 
     const int ip_len = len - ETH_FRAMESIZE;
     return (int)write(tuntap->fd, buf + ETH_FRAMESIZE, (size_t)ip_len);
