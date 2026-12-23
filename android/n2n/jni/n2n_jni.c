@@ -34,8 +34,9 @@ typedef struct {
     bool        keep_running_flag;
 } engine_ctx_t;
 
-/* 后端（tuntap_android.c）注入 tun fd */
+/* 后端（tuntap_android.c）注入 tun fd / edge 句柄 */
 extern void android_tuntap_set_fd(int fd);
+extern void android_tuntap_set_edge(n2n_edge_t *eee);
 
 static JavaVM    *g_jvm        = NULL;
 static jobject    g_callback    = NULL;
@@ -153,6 +154,7 @@ Java_com_zgs7157_n2n_1lan_1android_NativeEngine_nativeStart(
 
     NLOG("nativeStart community=%s key=%s ip=%s sn=%s", community, key, ip, sn);
 
+    setTraceLevel(4); /* TODO(发布前): 调试期打开 DEBUG 级引擎日志，发布前恢复默认 */
     edge_init_conf_defaults(&conf);
 
     strncpy((char *)conf.community_name, community, N2N_COMMUNITY_SIZE - 1);
@@ -205,6 +207,9 @@ Java_com_zgs7157_n2n_1lan_1android_NativeEngine_nativeStart(
     engine_ctx_t *ctx = (engine_ctx_t *)calloc(1, sizeof(engine_ctx_t));
     if (!ctx) goto fail_release;
 
+    /* 先保存 JavaVM：edge_init 内部会打开首个 UDP socket，需要立刻交给 protect */
+    (*env)->GetJavaVM(env, &g_jvm);
+
     ctx->eee = edge_init(&conf, &rv);
     NLOG("edge_init returned eee=%p rv=%d", (void *)ctx->eee, rv);
     if (!ctx->eee) {
@@ -212,6 +217,10 @@ Java_com_zgs7157_n2n_1lan_1android_NativeEngine_nativeStart(
         free(conf.encrypt_key);
         goto fail_release;
     }
+    /* edge_init 打开首个 socket 时 eee->cb 尚未注册（上游先开 socket 后设回调），
+     * 这里补调一次 protect，避免首包 ACK 被 VPN 自己吞掉、要等 10 秒重试才注册成功。 */
+    cb_sock_opened(ctx->eee);
+    android_tuntap_set_edge(ctx->eee);
 
     /* 把注入的 tun fd 挂到设备句柄（后端从 g_injected_fd 取） */
     int tap_rc = tuntap_open(&ctx->eee->device, "n2n0", "static",
