@@ -739,6 +739,11 @@ int fill_n2nsock (n2n_sock_t* sock, const struct sockaddr* sa) {
                     }
                 }
                 if(zero12 && (s6[10] == 0xff) && (s6[11] == 0xff)) {
+                    /* 归一化时必须把 addr 整体清零再写 v4：
+                     * v4-mapped 的 0xff 0xff 留在 addr[10]/addr[11] 里会让
+                     * n2n_sock_t 的整块 memcmp（超节点查表）永远不相等，
+                     * 表现为“收到 ACK 但报 unknown supernode”。 */
+                    memset(sock->addr.v6, 0, IPV6_SIZE);
                     memcpy(sock->addr.v4, &(s6[12]), IPV4_SIZE);
                     sock->family = AF_INET;
                 }

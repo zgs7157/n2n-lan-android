@@ -39,7 +39,7 @@
     <h1><span data-i18n="hero-h1-1">手机不用 root，</span><br><span data-i18n="hero-h1-2">也能进</span><em data-i18n="hero-h1-3">同一个房间</em></h1>
     <p class="sub" data-i18n="hero-sub">电脑版 n2n-lan 的安卓客户端。用系统自带的 VpnService 自建三层隧道，内置 n2n 引擎，不需要 root、不需要装 TAP 驱动。8 位房间码与电脑端完全一致，手机和电脑可以在同一个虚拟局域网里互相 ping、互相访问服务。</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/zgs7157/n2n-lan-android/releases/download/v1.0.1/app-arm64-v8a-release.apk" data-i18n="cta-dl">下载 APK（arm64）</a>
+      <a class="btn primary" href="https://github.com/zgs7157/n2n-lan-android/releases/download/v1.0.2/app-arm64-v8a-release.apk" data-i18n="cta-dl">下载 APK（arm64）</a>
       <a class="btn ghost" href="https://github.com/zgs7157/n2n-lan-android" target="_blank" rel="noopener" data-i18n="cta-gh">GitHub 仓库</a>
     </div>
     <div class="badge-row">
@@ -157,29 +157,29 @@
     <div class="dl">
       <div class="dl-box">
         <h3 data-i18n="dl1-t">arm64-v8a · 推荐</h3>
-        <div class="meta">20.4 MB · <span data-i18n="dl-ver">版本 1.0.1</span></div>
+        <div class="meta">20.4 MB · <span data-i18n="dl-ver">版本 1.0.2</span></div>
         <p data-i18n="dl1-p">2016 年以后的主流安卓手机基本都是 arm64。</p>
-      <p class="tip" style="margin-top:.6rem">v1.0.1 起引擎底层改为 IPv6/IPv4 双栈：VPN 模式下连 IPv6 超级节点、打洞都能走 IPv6，IPv6 可用时优先走 v6、不通再回退 IPv4；房间网段仍是 10.x.0.0/24，与电脑端旧版互通。</p>
+      <p class="tip" style="margin-top:.6rem">v1.0.1 起引擎底层改为 IPv6/IPv4 双栈：VPN 模式下连 IPv6 超级节点、打洞都能走 IPv6，IPv6 可用时优先走 v6、不通再回退 IPv4；房间网段仍是 10.x.0.0/24，与电脑端旧版互通。v1.0.2 修正双栈引擎的地址归一化，IPv4 超级节点注册一次成功、不再出现「supernode not responding」，并实测与电脑端互通（电脑可 ping 通手机虚拟 IP）。</p>
         <div class="dl-actions">
-          <a class="btn primary" href="https://github.com/zgs7157/n2n-lan-android/releases/download/v1.0.1/app-arm64-v8a-release.apk" download>app-arm64-v8a-release.apk</a>
+          <a class="btn primary" href="https://github.com/zgs7157/n2n-lan-android/releases/download/v1.0.2/app-arm64-v8a-release.apk" download>app-arm64-v8a-release.apk</a>
         </div>
       </div>
 
       <div class="dl-box">
         <h3 data-i18n="dl2-t">armeabi-v7a · 老机型</h3>
-        <div class="meta">18.0 MB · <span data-i18n="dl-ver2">版本 1.0.1</span></div>
+        <div class="meta">18.0 MB · <span data-i18n="dl-ver2">版本 1.0.2</span></div>
         <p data-i18n="dl2-p">32 位老手机用这个；装错的话系统会直接提示「应用未安装」。</p>
         <div class="dl-actions">
-          <a class="btn ghost" href="https://github.com/zgs7157/n2n-lan-android/releases/download/v1.0.1/app-armeabi-v7a-release.apk" download>app-armeabi-v7a-release.apk</a>
+          <a class="btn ghost" href="https://github.com/zgs7157/n2n-lan-android/releases/download/v1.0.2/app-armeabi-v7a-release.apk" download>app-armeabi-v7a-release.apk</a>
         </div>
       </div>
 
       <div class="dl-box">
         <h3 data-i18n="dl3-t">x86_64 · 模拟器 / x86 平板</h3>
-        <div class="meta">21.5 MB · <span data-i18n="dl-ver3">版本 1.0.1</span></div>
+        <div class="meta">21.6 MB · <span data-i18n="dl-ver3">版本 1.0.2</span></div>
         <p data-i18n="dl3-p">给安卓模拟器、ChromeOS 这类 x86 设备用。</p>
         <div class="dl-actions">
-          <a class="btn ghost" href="https://github.com/zgs7157/n2n-lan-android/releases/download/v1.0.1/app-x86_64-release.apk" download>app-x86_64-release.apk</a>
+          <a class="btn ghost" href="https://github.com/zgs7157/n2n-lan-android/releases/download/v1.0.2/app-x86_64-release.apk" download>app-x86_64-release.apk</a>
         </div>
       </div>
     </div>
@@ -313,9 +313,9 @@
       "io3-b":"Direct when possible, relay as fallback","io3-p":"A successful punch gives a direct low-latency path; otherwise traffic is relayed by the supernode.",
       "io4-b":"The phone owns the adapter and ARP","io4-p":"Received frames are written into the VpnService adapter and ARP requests are answered on the phone's behalf.",
       "dl-title":"Download","dl-sub":"Pick the package for your CPU; when unsure choose arm64 — almost every modern phone uses it.",
-      "dl1-t":"arm64-v8a · recommended","dl-ver":"version 1.0.1","dl1-p":"Mainstream Android phones from 2016 onwards are arm64. From v1.0.1 the engine is dual-stack IPv6/IPv4: in VPN mode it can reach IPv6 supernodes and hole-punch over IPv6, preferring v6 and falling back to IPv4; overlay stays 10.x.0.0/24 and remains compatible with older desktop clients.",
-      "dl2-t":"armeabi-v7a · older devices","dl-ver2":"version 1.0.1","dl2-p":"For 32-bit phones. A wrong pick shows \"App not installed\".",
-      "dl3-t":"x86_64 · emulator / x86 tablet","dl-ver3":"version 1.0.1","dl3-p":"For Android emulators and x86 devices such as ChromeOS.",
+      "dl1-t":"arm64-v8a · recommended","dl-ver":"version 1.0.2","dl1-p":"Mainstream Android phones from 2016 onwards are arm64. From v1.0.1 the engine is dual-stack IPv6/IPv4: in VPN mode it can reach IPv6 supernodes and hole-punch over IPv6, preferring v6 and falling back to IPv4; overlay stays 10.x.0.0/24 and remains compatible with older desktop clients. v1.0.2 fixes the dual-stack address normalisation so registering to an IPv4 supernode succeeds on the first try (no more \"supernode not responding\"), with PC-to-Android connectivity verified (the PC pings the phone's virtual IP).",
+      "dl2-t":"armeabi-v7a · older devices","dl-ver2":"version 1.0.2","dl2-p":"For 32-bit phones. A wrong pick shows \"App not installed\".",
+      "dl3-t":"x86_64 · emulator / x86 tablet","dl-ver3":"version 1.0.2","dl3-p":"For Android emulators and x86 devices such as ChromeOS.",
       "dl-warn":"The first time you tap Connect, Android shows its VPN permission dialog and a key icon in the status bar. That is mandatory for any VPN-based app on Android — allow it and the tunnel is established.",
       "dl-all":"All releases & changelog ↗",
       "step-title":"Five steps to connect","step-sub":"Create the room on the PC side first, in the Free or Pro edition.",
