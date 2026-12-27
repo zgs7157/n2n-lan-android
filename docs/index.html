@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>n2n-lan 安卓版 — 手机免 root 进同一个房间</title>
+<meta name="description" content="n2n 房间式虚拟局域网的安卓客户端：免 root、不用装驱动，8 位房间码与电脑端完全互通，手机和电脑可以互相 ping、互相访问。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230F1317'/%3E%3Crect x='11' y='5' width='10' height='18' rx='2.5' fill='%2363C74D'/%3E%3Ccircle cx='16' cy='26' r='2.2' fill='%23D9A03F'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<nav>
+  <div class="wrap nav-inner">
+    <a class="logo" href="#top">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#0F1317"/><rect x="11" y="5" width="10" height="18" rx="2.5" fill="#63C74D"/><circle cx="16" cy="26" r="2.2" fill="#D9A03F"/></svg>
+      <span>N2N LAN <span style="color:var(--muted); font-weight:500">安卓版</span></span>
+    </a>
+    <div class="nav-links" id="navLinks">
+      <a href="#features" data-i18n="nav-features">特性</a>
+      <a href="#interop" data-i18n="nav-interop">与电脑互通</a>
+      <a href="#download" data-i18n="nav-download">下载</a>
+      <a href="#start" data-i18n="nav-start">上手</a>
+      <a href="#faq" data-i18n="nav-faq">常见问题</a>
+      <a class="gh" href="https://zgs7157.github.io/n2n-lan/" data-i18n="nav-free">免费版 ↗</a>
+      <a class="pro" href="https://zgs7157.github.io/n2n-lan-pro/" data-i18n="nav-pro">Pro 版 ↗</a>
+      <a class="gh" href="https://github.com/zgs7157/n2n-lan-android" target="_blank" rel="noopener" data-i18n="nav-gh">GitHub</a>
+      <button class="lang-btn" id="langBtn" aria-label="切换语言">EN</button>
+    </div>
+    <button class="burger" id="burger" aria-label="打开菜单"><span></span><span></span><span></span></button>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <span class="kicker" data-i18n="kicker">ANDROID · 免 root · 与电脑同房间</span>
+    <h1><span data-i18n="hero-h1-1">手机不用 root，</span><br><span data-i18n="hero-h1-2">也能进</span><em data-i18n="hero-h1-3">同一个房间</em></h1>
+    <p class="sub" data-i18n="hero-sub">电脑版 n2n-lan 的安卓客户端。用系统自带的 VpnService 自建三层隧道，内置 n2n 引擎，不需要 root、不需要装 TAP 驱动。8 位房间码与电脑端完全一致，手机和电脑可以在同一个虚拟局域网里互相 ping、互相访问服务。</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/zgs7157/n2n-lan-android/releases/download/v1.0.0/app-arm64-v8a-release.apk" data-i18n="cta-dl">下载 APK（arm64）</a>
+      <a class="btn ghost" href="https://github.com/zgs7157/n2n-lan-android" target="_blank" rel="noopener" data-i18n="cta-gh">GitHub 仓库</a>
+    </div>
+    <div class="badge-row">
+      <span class="badge"><b>免 root</b> 不用刷机</span>
+      <span class="badge">Android <b>7.0+</b></span>
+      <span class="badge">房间码与电脑端 <b>互通</b></span>
+      <span class="badge">安装包 <b>20MB</b></span>
+    </div>
+
+    <div class="topo">
+      <svg viewBox="0 0 900 300" role="img" aria-label="手机与电脑通过 supernode 打洞后直连示意">
+        <rect class="node-sn" x="395" y="30" width="110" height="56" rx="10"/>
+        <text class="cap-sn" x="450" y="52" text-anchor="middle" data-i18n="topo-sn">supernode</text>
+        <text class="cap-sub" x="450" y="70" text-anchor="middle" fill="#8FA3CC" data-i18n="topo-sn-sub">公网 · UDP 7654</text>
+
+        <rect class="node-host" x="40" y="200" width="130" height="56" rx="10"/>
+        <text class="cap" x="105" y="222" text-anchor="middle" data-i18n="topo-pc">电脑（免费版 / Pro）</text>
+        <text class="cap-sub" x="105" y="240" text-anchor="middle" data-i18n="topo-pc-ip">10.x.0.1</text>
+
+        <rect class="node-peer" x="730" y="200" width="130" height="56" rx="10"/>
+        <text class="cap" x="795" y="222" text-anchor="middle" data-i18n="topo-phone">安卓手机</text>
+        <text class="cap-sub" x="795" y="240" text-anchor="middle" data-i18n="topo-phone-ip">10.x.0.2</text>
+
+        <path class="link" d="M105 200 L412 88"/>
+        <path class="link" d="M795 200 L488 88"/>
+        <path class="flow" d="M170 228 H730"/>
+        <text class="cap-sub" x="450" y="152" text-anchor="middle" data-i18n="topo-reg">登记 + NAT 打洞</text>
+        <text class="cap-sub" x="450" y="268" text-anchor="middle" data-i18n="topo-p2p">打洞成功 → 直连（失败自动走公共节点中转）</text>
+      </svg>
+    </div>
+  </div>
+</header>
+
+<section style="padding-top:20px">
+  <div class="wrap">
+    <div class="statbar">
+      <div class="stat"><b data-i18n="stat1-b">免 root</b><span data-i18n="stat1-s">VpnService 三层隧道，不装驱动、不刷机</span></div>
+      <div class="stat"><b data-i18n="stat2-b">同一个房间</b><span data-i18n="stat2-s">8 位房间码与电脑端一致，能进同一个网段</span></div>
+      <div class="stat"><b data-i18n="stat3-b">双向可达</b><span data-i18n="stat3-s">手机能 ping 电脑，电脑也能主动 ping 手机</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 data-i18n="feat-title">手机上是怎么做到的</h2>
+      <p data-i18n="feat-sub">安卓不让普通 App 直接建 TAP 网卡，所以走了另一条路。</p>
+    </div>
+    <div class="cards">
+      <div class="card">
+        <h3 data-i18n="f1-t">自研 VpnService 三层隧道</h3>
+        <p data-i18n="f1-p">用系统自带的 VPN 接口拿到虚拟网卡，自己实现读写与 IP 层转发，因此不需要 root、也不需要安装 TAP 驱动——这是安卓上唯一免 root 的正规做法。</p>
+      </div>
+      <div class="card">
+        <h3 data-i18n="f2-t">内置上游 n2n 引擎</h3>
+        <p data-i18n="f2-p">引擎直接编进 App（n2n v3.1.1，GPL-3.0），协议与电脑端一致，不是另起一套私有协议，所以能和电脑版进同一个房间。</p>
+      </div>
+      <div class="card">
+        <h3 data-i18n="f3-t">房间码与电脑端完全一致</h3>
+        <p data-i18n="f3-p">同一个 8 位房间码派生出的 community、网段、密钥、房主 IP 与电脑端逐字节相同。免费版、Pro 版、安卓版可以同时在线。</p>
+      </div>
+      <div class="card">
+        <h3 data-i18n="f4-t">ARP 代理，电脑能主动访问手机</h3>
+        <p data-i18n="f4-p">安卓端会代理应答房间内的 ARP 请求，电脑不用手动加静态 ARP 就能直接连手机；实测 PC → 安卓 ping 0% 丢包。</p>
+      </div>
+      <div class="card">
+        <h3 data-i18n="f5-t">有公网 IP 就能当超级节点</h3>
+        <p data-i18n="f5-p">手机流量通常带公网 IPv6，这时可以把本机作为公共超级节点对外服务，房间里的其他人就不用再找服务器。</p>
+      </div>
+      <div class="card">
+        <h3 data-i18n="f6-t">没有服务器也能连上</h3>
+        <p data-i18n="f6-p">没有自有服务器、打洞也失败时，会自动探测附近 / 全国 / 全球的共享超级节点并切换过去，切换时会明确提示风险。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="interop">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 data-i18n="io-title">和电脑版怎么互通</h2>
+      <p data-i18n="io-sub">两端跑的是同一个引擎、同一套房间码，只是在握手环节各自适配了自己的系统。</p>
+    </div>
+    <div class="how">
+      <ol>
+        <li>
+          <b data-i18n="io1-b">房间码派生同一套参数</b>
+          <p data-i18n="io1-p">输入同一个 8 位房间码后，两端各自算出相同的 community、网段 10.x.0.0/24、密钥和房主 IP，不需要手动填任何参数。</p>
+        </li>
+        <li>
+          <b data-i18n="io2-b">连到同一个 supernode 登记</b>
+          <p data-i18n="io2-p">两端向同一个超级节点注册，登记成功后就知道了彼此的公网地址，接着尝试 NAT 打洞。</p>
+        </li>
+        <li>
+          <b data-i18n="io3-b">打洞成功直连，失败自动中转</b>
+          <p data-i18n="io3-p">打洞成功时数据点对点直连，延迟最低；打洞失败则通过超级节点中转，依然能通，只是带宽和延迟受节点影响。</p>
+        </li>
+        <li>
+          <b data-i18n="io4-b">手机侧接管虚拟网卡与 ARP</b>
+          <p data-i18n="io4-p">手机端把收到的帧写进 VpnService 的虚拟网卡，并代为应答 ARP 请求。所以电脑能像访问局域网设备一样直接访问手机。</p>
+        </li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section id="download">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 data-i18n="dl-title">下载</h2>
+      <p data-i18n="dl-sub">按手机 CPU 选安装包；拿不准就选 arm64，绝大多数手机都是它。</p>
+    </div>
+
+    <div class="dl">
+      <div class="dl-box">
+        <h3 data-i18n="dl1-t">arm64-v8a · 推荐</h3>
+        <div class="meta">20.4 MB · <span data-i18n="dl-ver">版本 1.0.0</span></div>
+        <p data-i18n="dl1-p">2016 年以后的主流安卓手机基本都是 arm64。</p>
+        <div class="dl-actions">
+          <a class="btn primary" href="https://github.com/zgs7157/n2n-lan-android/releases/download/v1.0.0/app-arm64-v8a-release.apk" download>app-arm64-v8a-release.apk</a>
+        </div>
+      </div>
+
+      <div class="dl-box">
+        <h3 data-i18n="dl2-t">armeabi-v7a · 老机型</h3>
+        <div class="meta">18.0 MB · <span data-i18n="dl-ver2">版本 1.0.0</span></div>
+        <p data-i18n="dl2-p">32 位老手机用这个；装错的话系统会直接提示「应用未安装」。</p>
+        <div class="dl-actions">
+          <a class="btn ghost" href="https://github.com/zgs7157/n2n-lan-android/releases/download/v1.0.0/app-armeabi-v7a-release.apk" download>app-armeabi-v7a-release.apk</a>
+        </div>
+      </div>
+
+      <div class="dl-box">
+        <h3 data-i18n="dl3-t">x86_64 · 模拟器 / x86 平板</h3>
+        <div class="meta">21.5 MB · <span data-i18n="dl-ver3">版本 1.0.0</span></div>
+        <p data-i18n="dl3-p">给安卓模拟器、ChromeOS 这类 x86 设备用。</p>
+        <div class="dl-actions">
+          <a class="btn ghost" href="https://github.com/zgs7157/n2n-lan-android/releases/download/v1.0.0/app-x86_64-release.apk" download>app-x86_64-release.apk</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="tip-warn" data-i18n="dl-warn">首次点「连接房间」时，系统会弹出一次 VPN 授权框并显示钥匙图标——这是安卓对 VPN 类 App 的强制要求，允许之后才会建立隧道，不是病毒，也不是要偷看你的流量。</div>
+
+    <div class="dl-extra" style="margin-top:18px">
+      <a href="https://github.com/zgs7157/n2n-lan-android/releases" target="_blank" rel="noopener" data-i18n="dl-all">全部版本与更新日志 ↗</a>
+      <a href="https://github.com/zgs7157/n2n-lan-android/blob/main/LICENSE" target="_blank" rel="noopener">GPL-3.0</a>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 data-i18n="step-title">五步连上</h2>
+      <p data-i18n="step-sub">电脑那边先在免费版或 Pro 版里点「创建房间」。</p>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <h3 data-i18n="s1-t">装好 App</h3>
+        <p data-i18n="s1-p">下载对应架构的 APK，用系统「打开」安装。会提示「外部来源应用」，允许即可。</p>
+      </div>
+      <div class="step">
+        <h3 data-i18n="s2-t">填房间码</h3>
+        <p data-i18n="s2-p">把电脑上的 8 位房间码抄进来，网段、密钥、房主 IP 会自动算出来；也可以点「随机生成一个房间码」让手机当房主。</p>
+      </div>
+      <div class="step">
+        <h3 data-i18n="s3-t">填 supernode 地址（可选）</h3>
+        <p data-i18n="s3-p">想连自己的超级节点就填 <code>IP:端口</code>，例如 <code>192.168.1.4:7654</code>；留空则自动用公共节点兜底。</p>
+      </div>
+      <div class="step">
+        <h3 data-i18n="s4-t">点「连接房间」并允许 VPN</h3>
+        <p data-i18n="s4-p">第一次会弹系统授权框，允许之后状态栏会出现钥匙图标，说明隧道已建立。</p>
+      </div>
+      <div class="step">
+        <h3 data-i18n="s5-t">用虚拟 IP 互访</h3>
+        <p data-i18n="s5-p">手机是 <code>10.x.0.2</code>，房主电脑是 <code>10.x.0.1</code>。直接在电脑上 ping 手机，或在手机浏览器里打开电脑上的网页服务。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 data-i18n="faq-title">常见问题</h2>
+      <p data-i18n="faq-sub">几句实话，先把预期讲清楚。</p>
+    </div>
+    <details open>
+      <summary data-i18n="q1-t">为什么必须授权 VPN？会不会被偷看流量？</summary>
+      <p data-i18n="q1-p">安卓只允许通过 VpnService 建立虚拟网卡，所以任何免 root 的组网 App 都绕不开这个授权框，系统会显示钥匙图标。本 App 只把发往房间网段（默认 10.x.0.0/24）的流量接进隧道，其余流量照常走原来的网络；不给别人的服务器转发你的上网流量。</p>
+    </details>
+    <details>
+      <summary data-i18n="q2-t">需要 root 或装驱动吗？</summary>
+      <p data-i18n="q2-p">都不需要。走驱动路线的 n2n 在手机上要装 TAP 驱动、必须 root，所以这里改成了自研的 VpnService 三层隧道。</p>
+    </details>
+    <details>
+      <summary data-i18n="q3-t">能和电脑的免费版、Pro 版一起用吗？</summary>
+      <p data-i18n="q3-p">可以。三端共用同一套房间码派生，免费版、Pro 版、安卓版能同时进同一个房间，也能同时装在同一台电脑上。</p>
+    </details>
+    <details>
+      <summary data-i18n="q4-t">手机和电脑不在同一个 WiFi 能用吗？</summary>
+      <p data-i18n="q4-p">能。两端通过超级节点登记后打洞直连，手机用流量也一样。打洞失败时会自动中转，只是延迟会升高。</p>
+    </details>
+    <details>
+      <summary data-i18n="q5-t">什么情况下需要自己准备超级节点？</summary>
+      <p data-i18n="q5-p">没有公网服务器、又想让延迟稳定时，可以找一台有公网 IP 的机器跑 supernode。公共节点是共享的，可能被限速，也可能被别人看到流量，所以别传隐私或敏感文件。</p>
+    </details>
+    <details>
+      <summary data-i18n="q6-t">会一直占着 VPN 吗？</summary>
+      <p data-i18n="q6-p">不会。点「断开」就恢复原状，App 也不会在后台常驻；系统下拉栏可以随时收起。</p>
+    </details>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="pro-banner">
+      <div class="txt">
+        <b data-i18n="cross-t">电脑端才是主力</b>
+        <span data-i18n="cross-p">安卓版负责把手机接进房间；创建房间、房间成员面板、网络诊断与连接审计在电脑端的免费版和 Pro 版里。</span>
+      </div>
+      <a class="btn ghost" href="https://zgs7157.github.io/n2n-lan/" data-i18n="cross-free">免费版官网</a>
+      <a class="btn ghost" href="https://zgs7157.github.io/n2n-lan-pro/" data-i18n="cross-pro">Pro 版官网</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot">
+    <div class="license" data-i18n="foot-license">GPL-3.0 · 内置上游 n2n v3.1.1 引擎 · 本页与项目同源开源</div>
+    <div class="links">
+      <a href="https://github.com/zgs7157/n2n-lan-android" target="_blank" rel="noopener" data-i18n="foot-gh">GitHub</a>
+      <a href="https://zgs7157.github.io/n2n-lan/" data-i18n="foot-free">免费版</a>
+      <a href="https://zgs7157.github.io/n2n-lan-pro/" data-i18n="foot-pro">Pro 版</a>
+      <a href="https://github.com/zgs7157/n2n-lan-android/releases" target="_blank" rel="noopener" data-i18n="foot-rel">Release</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var I18N = {
+    zh: {},
+    en: {
+      "nav-features":"Features","nav-interop":"With PC","nav-download":"Download","nav-start":"Get started","nav-faq":"FAQ",
+      "nav-free":"Free ↗","nav-pro":"Pro ↗","nav-gh":"GitHub",
+      "kicker":"ANDROID · NO ROOT · SAME ROOM AS PC",
+      "hero-h1-1":"No root needed on","hero-h1-2":"your phone to join","hero-h1-3":"the same room",
+      "hero-sub":"The Android client for n2n-lan. It builds a layer-3 tunnel with the system VpnService and embeds the n2n engine — no root, no TAP driver. The 8-character room code is identical to the desktop builds, so phone and PC share one virtual LAN and can ping each other.",
+      "cta-dl":"Download APK (arm64)","cta-gh":"GitHub repo",
+      "topo-sn":"supernode","topo-sn-sub":"public · UDP 7654","topo-pc":"PC (Free / Pro)","topo-pc-ip":"10.x.0.1","topo-phone":"Android phone","topo-phone-ip":"10.x.0.2",
+      "topo-reg":"register + NAT punch","topo-p2p":"punched → direct link (falls back to relay)",
+      "stat1-b":"No root","stat1-s":"VpnService layer-3 tunnel, no driver, no flashing",
+      "stat2-b":"Same room","stat2-s":"Same 8-char room code as the desktop builds",
+      "stat3-b":"Reachable both ways","stat3-s":"Phone can ping PC, and PC can ping the phone",
+      "feat-title":"How it works on a phone","feat-sub":"Android does not let normal apps create a TAP adapter, so we took another road.",
+      "f1-t":"Custom VpnService layer-3 tunnel","f1-p":"We take the virtual adapter from the system VPN API and implement packet I/O ourselves, so no root and no TAP driver are required.",
+      "f2-t":"Upstream n2n engine built in","f2-p":"The engine (n2n v3.1.1, GPL-3.0) is compiled into the app and speaks the same protocol as the desktop builds, not a private one.",
+      "f3-t":"Room code shared with desktop","f3-p":"One 8-character room code derives the same community, subnet, key and host IP byte for byte. Free, Pro and Android can be online together.",
+      "f4-t":"ARP proxy so PC can reach the phone","f4-p":"The phone answers ARP requests inside the room, so the PC needs no static ARP entry. Measured PC → Android ping: 0% loss.",
+      "f5-t":"Public IP? Become a supernode","f5-p":"Mobile data usually comes with a public IPv6 address, so the phone itself can serve as a public supernode for the room.",
+      "f6-t":"Connects even without a server","f6-p":"If you have no server and punching fails, the app probes nearby / national / global shared supernodes and switches over, warning you first.",
+      "io-title":"Talking to the desktop builds","io-sub":"Both sides run the same engine and the same room code; only the handshake is adapted per platform.",
+      "io1-b":"One room code, one parameter set","io1-p":"Enter the same 8-character code and both sides derive the same community, 10.x.0.0/24 subnet, key and host IP.",
+      "io2-b":"Register with the same supernode","io2-p":"Both peers register with the same supernode, learn each other's public address and start NAT hole punching.",
+      "io3-b":"Direct when possible, relay as fallback","io3-p":"A successful punch gives a direct low-latency path; otherwise traffic is relayed by the supernode.",
+      "io4-b":"The phone owns the adapter and ARP","io4-p":"Received frames are written into the VpnService adapter and ARP requests are answered on the phone's behalf.",
+      "dl-title":"Download","dl-sub":"Pick the package for your CPU; when unsure choose arm64 — almost every modern phone uses it.",
+      "dl1-t":"arm64-v8a · recommended","dl-ver":"version 1.0.0","dl1-p":"Mainstream Android phones from 2016 onwards are arm64.",
+      "dl2-t":"armeabi-v7a · older devices","dl-ver2":"version 1.0.0","dl2-p":"For 32-bit phones. A wrong pick shows \"App not installed\".",
+      "dl3-t":"x86_64 · emulator / x86 tablet","dl-ver3":"version 1.0.0","dl3-p":"For Android emulators and x86 devices such as ChromeOS.",
+      "dl-warn":"The first time you tap Connect, Android shows its VPN permission dialog and a key icon in the status bar. That is mandatory for any VPN-based app on Android — allow it and the tunnel is established.",
+      "dl-all":"All releases & changelog ↗",
+      "step-title":"Five steps to connect","step-sub":"Create the room on the PC side first, in the Free or Pro edition.",
+      "s1-t":"Install the app","s1-p":"Download the APK matching your CPU architecture and open it. Allow \"install from unknown sources\" when asked.",
+      "s2-t":"Enter the room code","s2-p":"Paste the 8-character code from the PC. Subnet, key and host IP are derived automatically. You can also generate a random code and host the room on the phone.",
+      "s3-t":"Supernode address (optional)","s3-p":"Use your own with IP:port, e.g. 192.168.1.4:7654. Leave it empty to fall back to public nodes.",
+      "s4-t":"Tap Connect and allow VPN","s4-p":"On first use Android asks for VPN permission; after allowing, a key icon appears in the status bar.",
+      "s5-t":"Reach each other by virtual IP","s5-p":"Phone is 10.x.0.2, host PC is 10.x.0.1. Ping the phone from the PC, or open PC services from the phone browser.",
+      "faq-title":"FAQ","faq-sub":"A few straight answers, so expectations are clear.",
+      "q1-t":"Why does it need VPN permission? Can it see my traffic?","q1-p":"Android only exposes a virtual adapter through VpnService, so every root-free mesh app needs this dialog. This app routes only traffic to the room subnet (10.x.0.0/24 by default) into the tunnel; everything else keeps using your normal network.",
+      "q2-t":"Do I need root or a driver?","q2-p":"Neither. The driver-based n2n path needs a TAP driver and root on Android, so we use a custom VpnService layer-3 tunnel instead.",
+      "q3-t":"Can it share a room with Free and Pro on PC?","q3-p":"Yes. All three editions derive the same parameters from the room code and can be online together.",
+      "q4-t":"Does the phone need the same Wi-Fi as the PC?","q4-p":"No. Both peers register with a supernode and punch through; mobile data works too. If punching fails the app falls back to relay.",
+      "q5-t":"When do I need my own supernode?","q5-p":"When you want stable latency without a public server of your own. Shared public nodes may be rate-limited and others could see the traffic, so avoid private or sensitive files.",
+      "q6-t":"Does it keep the VPN on forever?","q6-p":"No. Tapping Disconnect restores everything, and the app does not run in the background.",
+      "cross-t":"The desktop build is the main app","cross-p":"Android joins the phone to the room; creating rooms, the member panel, diagnostics and audit live in the Free and Pro desktop editions.",
+      "cross-free":"Free edition","cross-pro":"Pro edition",
+      "foot-license":"GPL-3.0 · bundles upstream n2n v3.1.1 · this page is open source like the project",
+      "foot-gh":"GitHub","foot-free":"Free","foot-pro":"Pro","foot-rel":"Releases"
+    }
+  };
+
+  var lang = localStorage.getItem('n2n-lang') || 'zh';
+  function apply(next){
+    lang = next;
+    localStorage.setItem('n2n-lang', lang);
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    document.querySelectorAll('[data-i18n]').forEach(function(el){
+      var k = el.getAttribute('data-i18n');
+      if(lang === 'zh'){
+        if(!el.dataset.zh) el.dataset.zh = el.innerHTML;
+        el.innerHTML = el.dataset.zh;
+      } else {
+        if(!el.dataset.zh) el.dataset.zh = el.innerHTML;
+        if(I18N.en[k]) el.innerHTML = I18N.en[k];
+      }
+    });
+    document.getElementById('langBtn').textContent = lang === 'zh' ? 'EN' : '中文';
+  }
+  document.getElementById('langBtn').addEventListener('click', function(){
+    apply(lang === 'zh' ? 'en' : 'zh');
+  });
+  apply(lang);
+
+  document.getElementById('burger').addEventListener('click', function(){
+    document.getElementById('navLinks').classList.toggle('open');
+  });
+})();
+</script>
+</body>
+</html>
