@@ -165,7 +165,13 @@ Java_com_zgs7157_n2n_1lan_1android_NativeEngine_nativeStart(
 
     NLOG("nativeStart community=%s key=%s ip=%s sn=%s", community, key, ip, sn);
 
-    setTraceLevel(4); /* TODO(发布前): 调试期打开 DEBUG 级引擎日志，发布前恢复默认 */
+#ifdef NDEBUG
+    /* release：引擎默认级别，只留常规/警告/错误，免得往 logcat 刷调试日志 */
+    setTraceLevel(2);
+#else
+    /* debug：打开 DEBUG 级引擎日志，便于联调 */
+    setTraceLevel(4);
+#endif
     edge_init_conf_defaults(&conf);
 
     strncpy((char *)conf.community_name, community, N2N_COMMUNITY_SIZE - 1);

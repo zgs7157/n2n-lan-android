@@ -61,3 +61,7 @@ hs_err_pid*.log
 /android/n2n/build-*/
 /android/.cxx/
 **/*.so
+
+# Release 签名材料（密钥库与口令，禁止入库）
+/android/key.properties
+/android/keystore/
