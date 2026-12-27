@@ -38,6 +38,9 @@ typedef struct {
 extern void android_tuntap_set_fd(int fd);
 extern void android_tuntap_set_edge(n2n_edge_t *eee);
 
+/* 上游未在 n2n.h 导出：主动建主 UDP socket（首次注册前调用，保证 protect 早于首包） */
+extern int supernode_connect(n2n_edge_t *eee);
+
 static JavaVM    *g_jvm        = NULL;
 static jobject    g_callback    = NULL;
 
@@ -72,7 +75,15 @@ static void cb_sock_opened(n2n_edge_t *eee) {
     if (fd < 0 || g_callback == NULL || g_jvm == NULL) return;
 
     JNIEnv *env = NULL;
-    if ((*g_jvm)->AttachCurrentThread(g_jvm, &env, NULL) != JNI_OK) return;
+    /* 关键：回调既可能来自原生主循环线程，也可能来自 Java 主线程（nativeStart 内主动 connect）。
+     * 直接 AttachCurrentThread 对已是 Java 线程的情况是空操作，此时再 DetachCurrentThread
+     * 会让 ART 判定 "Detaching thread with non-null env" 直接 abort。
+     * 所以先用 GetEnv 判断，只有我们自己 attach 的线程才 detach。 */
+    int did_attach = 0;
+    if ((*g_jvm)->GetEnv(g_jvm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) {
+        if ((*g_jvm)->AttachCurrentThread(g_jvm, &env, NULL) != JNI_OK) return;
+        did_attach = 1;
+    }
 
     jclass cls = (*env)->GetObjectClass(env, g_callback);
     jmethodID mid = (*env)->GetMethodID(env, cls, "protectFd", "(I)Z");
@@ -80,7 +91,7 @@ static void cb_sock_opened(n2n_edge_t *eee) {
         (*env)->CallBooleanMethod(env, g_callback, mid, (jint)fd);
     }
     (*env)->DeleteLocalRef(env, cls);
-    (*g_jvm)->DetachCurrentThread(g_jvm);
+    if (did_attach) (*g_jvm)->DetachCurrentThread(g_jvm);
 }
 
 static void *log_reader_thread(void *arg) {
@@ -217,9 +228,9 @@ Java_com_zgs7157_n2n_1lan_1android_NativeEngine_nativeStart(
         free(conf.encrypt_key);
         goto fail_release;
     }
-    /* edge_init 打开首个 socket 时 eee->cb 尚未注册（上游先开 socket 后设回调），
-     * 这里补调一次 protect，避免首包 ACK 被 VPN 自己吞掉、要等 10 秒重试才注册成功。 */
-    cb_sock_opened(ctx->eee);
+    /* 注意：edge_init 只初始化管理口/组播口，主 UDP socket 是在 supernode_connect()
+     * 里才创建的。首次注册时 curr_sn 已等于表头，不会走 connect 分支，直接 sendto(-1)
+     * 失败 → 白等 2×5 秒重试。所以这里注册回调后主动 connect 一次，让 protect 早于首包。 */
     android_tuntap_set_edge(ctx->eee);
 
     /* 把注入的 tun fd 挂到设备句柄（后端从 g_injected_fd 取） */
@@ -238,6 +249,10 @@ Java_com_zgs7157_n2n_1lan_1android_NativeEngine_nativeStart(
     memset(&cb, 0, sizeof(cb));
     cb.sock_opened = cb_sock_opened;
     edge_set_callbacks(ctx->eee, &cb);
+
+    /* 建主 UDP socket → 内部触发 cb.sock_opened → Kotlin protect(fd) */
+    int sock_rc = supernode_connect(ctx->eee);
+    NLOG("supernode_connect rc=%d fd=%d", sock_rc, edge_get_n2n_socket(ctx->eee));
 
     /* 日志管道：写端交给上游，读端起线程回传 Kotlin */
     if (pipe(g_log_pipe) == 0) {

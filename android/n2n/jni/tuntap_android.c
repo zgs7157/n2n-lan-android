@@ -37,12 +37,14 @@ void android_tuntap_set_edge(n2n_edge_t *eee) {
     g_edge = eee;
 }
 
-/* ARP 报文在以太帧内的偏移（以太网 ARP，IPv4）。 */
+/* ARP 报文在以太帧内的偏移（以太网 ARP，IPv4）：
+ * 以太头 14 字节之后是 ARP 载荷：htype0 ptype2 hlen4 plen5 opcode6
+ * sha8(6) spa14 tha18(6) tpa24 —— TPA 必须按 24 取，取 20 会落到 THA 中间读成 0.0.0.0。 */
 #define ARP_OFF_OPCODE   6
 #define ARP_OFF_SHA      8
 #define ARP_OFF_SPA      14
 #define ARP_OFF_THA      18
-#define ARP_OFF_TPA      20
+#define ARP_OFF_TPA      24
 
 void android_tuntap_set_fd(int fd) {
     g_injected_fd = fd;
