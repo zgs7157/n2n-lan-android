@@ -227,36 +227,61 @@ void reset_sup_attempts (n2n_edge_t *eee) {
 // detect local IP address by probing a connection to the supernode
 static int detect_local_ip_address (n2n_sock_t* out_sock, const n2n_edge_t* eee) {
 
-    struct sockaddr_in local_sock;
-    struct sockaddr_in sn_sock;
-    socklen_t sock_len = sizeof(local_sock);
+    struct sockaddr_storage local_sto;
+    struct sockaddr_in6 * local_v6 = (struct sockaddr_in6 *)&local_sto;
+    struct sockaddr_storage sn_sto;
+    socklen_t sock_len = sizeof(local_sto);
     SOCKET probe_sock;
     int ret = 0;
+    int sockopt = 0;
+    int out_is_v4 = 1;
 
     out_sock->family = AF_INVALID;
 
+    memset(&local_sto, 0, sizeof(local_sto));
+    memset(&sn_sto, 0, sizeof(sn_sto));
+
     // always detetct local port even/especially if chosen by OS...
-    if((getsockname(eee->sock, (struct sockaddr *)&local_sock, &sock_len) == 0)
-    && (local_sock.sin_family == AF_INET)
-    && (sock_len == sizeof(local_sock)))
+    if((getsockname(eee->sock, (struct sockaddr *)&local_sto, &sock_len) == 0)
+    && (local_sto.ss_family == AF_INET6)
+    && (sock_len >= sizeof(struct sockaddr_in6)))
         // remember the port number
-        out_sock->port = ntohs(local_sock.sin_port);
+        out_sock->port = ntohs(local_v6->sin6_port);
     else
         ret = -1;
 
-    // probe for local IP address
-    probe_sock = socket(PF_INET, SOCK_DGRAM, 0);
+    // probe for local IP address（双栈 socket，IPv4 结果会是 v4-mapped，归一化使用）
+    probe_sock = socket(PF_INET6, SOCK_DGRAM, 0);
+    sockopt = 0;
+    if((int)probe_sock >= 0) {
+        setsockopt(probe_sock, IPPROTO_IPV6, IPV6_V6ONLY, (char *)&sockopt, sizeof(sockopt));
+    }
     // connecting the UDP socket makes getsockname read the local address it uses to connect (to the sn in this case);
     // we cannot do it with the real (eee->sock) socket because socket does not accept any conenction from elsewhere then,
     // e.g. from another edge instead of the supernode; as re-connecting to AF_UNSPEC might not work to release the socket
     // on non-UNIXoids, we use a temporary socket
     if((int)probe_sock >= 0) {
-        fill_sockaddr((struct sockaddr*)&sn_sock, sizeof(sn_sock), &eee->curr_sn->sock);
-        if(connect(probe_sock, (struct sockaddr *)&sn_sock, sizeof(sn_sock)) == 0) {
-            if((getsockname(probe_sock, (struct sockaddr *)&local_sock, &sock_len) == 0)
-            && (local_sock.sin_family == AF_INET)
-            && (sock_len == sizeof(local_sock))) {
-                memcpy(&(out_sock->addr.v4), &(local_sock.sin_addr.s_addr), IPV4_SIZE);
+        fill_sockaddr((struct sockaddr*)&sn_sto, sizeof(sn_sto), &eee->curr_sn->sock);
+        if(connect(probe_sock, (struct sockaddr *)&sn_sto, sizeof(struct sockaddr_in6)) == 0) {
+            sock_len = sizeof(local_sto);
+            if((getsockname(probe_sock, (struct sockaddr *)&local_sto, &sock_len) == 0)
+            && (local_sto.ss_family == AF_INET6)
+            && (sock_len >= sizeof(struct sockaddr_in6))) {
+                uint8_t * s6 = local_v6->sin6_addr.s6_addr;
+                int i, zero12 = 1;
+                for(i = 0; i < 10; i++) {
+                    if(s6[i]) {
+                        zero12 = 0;
+                        break;
+                    }
+                }
+                if(zero12 && (s6[10] == 0xff) && (s6[11] == 0xff)) {
+                    memcpy(&(out_sock->addr.v4), &(s6[12]), IPV4_SIZE);
+                    out_is_v4 = 1;
+                } else {
+                    memcpy(&(out_sock->addr.v6), s6, IPV6_SIZE);
+                    out_is_v4 = 0;
+                }
             } else
                 ret = -4;
         } else
@@ -265,7 +290,7 @@ static int detect_local_ip_address (n2n_sock_t* out_sock, const n2n_edge_t* eee)
     } else
         ret = -2;
 
-    out_sock->family = AF_INET;
+    out_sock->family = out_is_v4 ? AF_INET : AF_INET6;
 
     return ret;
 }
@@ -276,7 +301,7 @@ static int detect_local_ip_address (n2n_sock_t* out_sock, const n2n_edge_t* eee)
 int supernode_connect (n2n_edge_t *eee) {
 
     int sockopt;
-    struct sockaddr_in sn_sock;
+    struct sockaddr_storage sn_sock;
     n2n_sock_t local_sock;
     n2n_sock_str_t sockbuf;
 
@@ -312,7 +337,7 @@ int supernode_connect (n2n_edge_t *eee) {
 #else
             fcntl(eee->sock, F_SETFL, O_NONBLOCK);
 #endif
-            if((connect(eee->sock, (struct sockaddr*)&(sn_sock), sizeof(struct sockaddr)) < 0)
+            if((connect(eee->sock, (struct sockaddr*)&(sn_sock), sizeof(sn_sock)) < 0)
                && (errno != EINPROGRESS)) {
                 eee->sock = -1;
                 return -1;
@@ -1049,7 +1074,7 @@ static int check_sock_ready (n2n_edge_t *eee) {
 
 /** Send a datagram to a socket file descriptor */
 static ssize_t sendto_fd (n2n_edge_t *eee, const void *buf,
-                          size_t len, struct sockaddr_in *dest,
+                          size_t len, const struct sockaddr *dest, size_t destlen,
                           const n2n_sock_t * n2ndest) {
 
     ssize_t sent = 0;
@@ -1059,7 +1084,7 @@ static ssize_t sendto_fd (n2n_edge_t *eee, const void *buf,
     }
 
     sent = sendto(eee->sock, buf, len, 0 /*flags*/,
-                  (struct sockaddr *)dest, sizeof(struct sockaddr_in));
+                  dest, destlen);
 
     if(sent != -1) {
         // sendto success
@@ -1116,7 +1141,7 @@ err_out:
 static void sendto_sock (n2n_edge_t *eee, const void * buf,
                             size_t len, const n2n_sock_t * dest) {
 
-    struct sockaddr_in peer_addr;
+    struct sockaddr_storage peer_addr;
     ssize_t sent;
     int value = 0;
 
@@ -1148,13 +1173,13 @@ static void sendto_sock (n2n_edge_t *eee, const void * buf,
 
         // prepend packet length...
         uint16_t pktsize16 = htobe16(len);
-        sent = sendto_fd(eee, (uint8_t*)&pktsize16, sizeof(pktsize16), &peer_addr, dest);
+        sent = sendto_fd(eee, (uint8_t*)&pktsize16, sizeof(pktsize16), (const struct sockaddr *)&peer_addr, sizeof(peer_addr), dest);
 
         if(sent <= 0)
             return;
         // ...before sending the actual data
     }
-    sent = sendto_fd(eee, buf, len, &peer_addr, dest);
+    sent = sendto_fd(eee, buf, len, (const struct sockaddr *)&peer_addr, sizeof(peer_addr), dest);
 
     // if the connection is tcp, i.e. not the regular sock...
     if(eee->conf.connect_tcp) {
@@ -1934,7 +1959,7 @@ static int find_peer_destination (n2n_edge_t * eee,
 
     if(is_multi_broadcast(mac_address)) {
         traceEvent(TRACE_DEBUG, "multicast or broadcast destination peer, using supernode");
-        memcpy(destination, &(eee->curr_sn->sock), sizeof(struct sockaddr_in));
+        memcpy(destination, &(eee->curr_sn->sock), sizeof(n2n_sock_t));
         return(0);
     }
 
@@ -1960,7 +1985,7 @@ static int find_peer_destination (n2n_edge_t * eee,
     }
 
     if(retval == 0) {
-        memcpy(destination, &(eee->curr_sn->sock), sizeof(struct sockaddr_in));
+        memcpy(destination, &(eee->curr_sn->sock), sizeof(n2n_sock_t));
         traceEvent(TRACE_DEBUG, "p2p peer %s not found, using supernode",
                                 macaddr_str(mac_buf, mac_address));
 
@@ -2257,7 +2282,7 @@ void process_udp (n2n_edge_t *eee, const struct sockaddr *sender_sock, const SOC
 
     if(eee->conf.connect_tcp)
         // TCP expects that we know our comm partner and does not deliver the sender
-        memcpy(&sender, &(eee->curr_sn->sock), sizeof(struct sockaddr_in));
+        memcpy(&sender, &(eee->curr_sn->sock), sizeof(n2n_sock_t));
     else {
         // REVISIT: type conversion back and forth, choose a consistent approach throughout whole code,
         //          i.e. stick with more general sockaddr as long as possible and narrow only if required

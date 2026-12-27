@@ -47,7 +47,8 @@
 
 /* ************************************** */
 
-SOCKET open_socket (int local_port, in_addr_t address, int type /* 0 = UDP, TCP otherwise */) {
+/* 纯 IPv4 socket（保留给不支持 IPv6 的环境做兜底） */
+static SOCKET open_socket4 (int local_port, in_addr_t address, int type) {
 
     SOCKET sock_fd;
     struct sockaddr_in local_address;
@@ -77,6 +78,71 @@ SOCKET open_socket (int local_port, in_addr_t address, int type /* 0 = UDP, TCP 
     }
 
     return(sock_fd);
+}
+
+
+/* 双栈 UDP/TCP socket：一条 socket 同时收 IPv4（v4-mapped）与 IPv6。
+ * addr6 为 NULL 表示绑定全部地址（::）。 */
+SOCKET open_socket_ex (int local_port, const struct in6_addr *addr6, int type) {
+
+    SOCKET sock_fd;
+    struct sockaddr_in6 local_address;
+    int sockopt;
+
+    if((int)(sock_fd = socket(PF_INET6, ((type == 0) ? SOCK_DGRAM : SOCK_STREAM), 0)) < 0) {
+        traceEvent(TRACE_WARNING, "IPv6 socket unavailable [%s], falling back to IPv4", strerror(errno));
+        if(addr6) {
+            return(-1);
+        }
+        return(open_socket4(local_port, INADDR_ANY, type));
+    }
+
+    /* 关掉 V6ONLY，才有一条 socket 双栈的能力（Windows 默认是开着的） */
+    sockopt = 0;
+    setsockopt(sock_fd, IPPROTO_IPV6, IPV6_V6ONLY, (char *)&sockopt, sizeof(sockopt));
+
+    sockopt = 1;
+    setsockopt(sock_fd, SOL_SOCKET, SO_REUSEADDR, (char *)&sockopt, sizeof(sockopt));
+
+    memset(&local_address, 0, sizeof(local_address));
+    local_address.sin6_family = AF_INET6;
+    local_address.sin6_port = htons(local_port);
+    if(addr6) {
+        memcpy(&(local_address.sin6_addr), addr6, sizeof(struct in6_addr));
+    }
+
+    if(bind(sock_fd, (struct sockaddr*) &local_address, sizeof(local_address)) == -1) {
+        traceEvent(TRACE_WARNING, "Bind error on local port %u (dual-stack) [%s]", local_port, strerror(errno));
+        closesocket(sock_fd);
+        if(addr6) {
+            return(-1);
+        }
+        return(open_socket4(local_port, INADDR_ANY, type));
+    }
+
+    return(sock_fd);
+}
+
+
+/* 兼容旧调用：给了具体 IPv4 地址就绑定它的 v4-mapped 形式，INADDR_ANY 则双栈绑 :: */
+SOCKET open_socket (int local_port, in_addr_t address, int type) {
+
+    struct in6_addr mapped;
+    uint32_t net_addr;
+
+    if(address == INADDR_ANY) {
+        return(open_socket_ex(local_port, NULL, type));
+    }
+
+    /* address 是主机序，v4-mapped 需要网络序的四字节 */
+    net_addr = htonl(address);
+
+    memset(&mapped, 0, sizeof(mapped));
+    mapped.s6_addr[10] = 0xff;
+    mapped.s6_addr[11] = 0xff;
+    memcpy(&(mapped.s6_addr[12]), &net_addr, IPV4_SIZE);
+
+    return(open_socket_ex(local_port, &mapped, type));
 }
 
 
@@ -287,49 +353,97 @@ int supernode2sock (n2n_sock_t *sn, const n2n_sn_name_t addrIn) {
     n2n_sn_name_t addr;
     char *supernode_host;
     char *supernode_port;
+    char host_buf[N2N_EDGE_SN_HOST_SIZE];
+    char port_buf[8];
+    char *colon;
+    size_t hostlen;
     int rv = 0;
     int nameerr;
-    const struct addrinfo aihints = {0, PF_INET, 0, 0, 0, NULL, NULL, NULL};
+    const struct addrinfo aihints = {0, PF_UNSPEC, 0, 0, 0, NULL, NULL, NULL};
     struct addrinfo * ainfo = NULL;
-    struct sockaddr_in * saddr;
+    struct addrinfo * ai;
+    struct addrinfo * picked = NULL;
 
     sn->family = AF_INVALID;
 
     memcpy(addr, addrIn, N2N_EDGE_SN_HOST_SIZE);
-    supernode_host = strtok(addr, ":");
+    addr[N2N_EDGE_SN_HOST_SIZE - 1] = '\0';
+    supernode_host = addr;
+    supernode_port = NULL;
 
-    if(supernode_host) {
-        supernode_port = strtok(NULL, ":");
-        if(supernode_port) {
-            sn->port = atoi(supernode_port);
-            nameerr = getaddrinfo(supernode_host, NULL, &aihints, &ainfo);
-            if(0 == nameerr) {
-               /* ainfo s the head of a linked list if non-NULL. */
-                if(ainfo && (PF_INET == ainfo->ai_family)) {
-                    /* It is definitely and IPv4 address -> sockaddr_in */
-                    saddr = (struct sockaddr_in *)ainfo->ai_addr;
-                    memcpy(sn->addr.v4, &(saddr->sin_addr.s_addr), IPV4_SIZE);
-                    sn->family = AF_INET;
-                    traceEvent(TRACE_INFO, "supernode2sock successfully resolves supernode IPv4 address for %s", supernode_host);
-                    rv = 0;
-                } else {
-                    /* Should only return IPv4 addresses due to aihints. */
-                    traceEvent(TRACE_WARNING, "supernode2sock fails to resolve supernode IPv4 address for %s", supernode_host);
-                    rv = -1;
-                }
-                freeaddrinfo(ainfo); /* free everything allocated by getaddrinfo(). */
-            } else {
-                traceEvent(TRACE_WARNING, "supernode2sock fails to resolve supernode host %s, %d: %s", supernode_host, nameerr, gai_strerror(nameerr));
-                rv = -2;
+    if(addr[0] == '[') {
+        /* [IPv6]:port */
+        char *close_bracket = strchr(addr, ']');
+        if(close_bracket) {
+            *close_bracket = '\0';
+            supernode_host = addr + 1;
+            if(*(close_bracket + 1) == ':') {
+                supernode_port = close_bracket + 2;
             }
-        } else {
-            traceEvent(TRACE_WARNING, "supernode2sock sees malformed supernode parameter (-l <host:port>) %s", addrIn);
-            rv = -3;
         }
     } else {
-        traceEvent(TRACE_WARNING, "supernode2sock sees malformed supernode parameter (-l <host:port>) %s",
-                   addrIn);
-        rv = -4;
+        colon = strrchr(addr, ':');
+        if(colon && (strchr(addr, ':') != colon)) {
+            /* 不止一个冒号 -> 没写方括号的 IPv6 字面量，最后一个冒号后面当端口 */
+            *colon = '\0';
+            supernode_port = colon + 1;
+        } else {
+            supernode_host = strtok(addr, ":");
+            supernode_port = supernode_host ? strtok(NULL, ":") : NULL;
+        }
+    }
+
+    if(supernode_host && supernode_port) {
+        sn->port = atoi(supernode_port);
+        hostlen = strlen(supernode_host);
+        if(hostlen >= sizeof(host_buf)) {
+            hostlen = sizeof(host_buf) - 1;
+        }
+        memcpy(host_buf, supernode_host, hostlen);
+        host_buf[hostlen] = '\0';
+        snprintf(port_buf, sizeof(port_buf), "%u", (unsigned int)sn->port);
+
+        nameerr = getaddrinfo(host_buf, port_buf, &aihints, &ainfo);
+        if(0 == nameerr) {
+            /* 优先取 IPv6 结果，没有再退回 IPv4 */
+            for(ai = ainfo; ai; ai = ai->ai_next) {
+                if((ai->ai_family == AF_INET6) && (ai->ai_addrlen >= sizeof(struct sockaddr_in6))) {
+                    picked = ai;
+                    break;
+                }
+            }
+            if(!picked) {
+                for(ai = ainfo; ai; ai = ai->ai_next) {
+                    if((ai->ai_family == AF_INET) && (ai->ai_addrlen >= sizeof(struct sockaddr_in))) {
+                        picked = ai;
+                        break;
+                    }
+                }
+            }
+            if(picked && (picked->ai_family == AF_INET6)) {
+                struct sockaddr_in6 * saddr6 = (struct sockaddr_in6 *)picked->ai_addr;
+                memcpy(sn->addr.v6, &(saddr6->sin6_addr.s6_addr), IPV6_SIZE);
+                sn->family = AF_INET6;
+                traceEvent(TRACE_INFO, "supernode2sock resolves supernode IPv6 address for %s", host_buf);
+                rv = 0;
+            } else if(picked) {
+                struct sockaddr_in * saddr = (struct sockaddr_in *)picked->ai_addr;
+                memcpy(sn->addr.v4, &(saddr->sin_addr.s_addr), IPV4_SIZE);
+                sn->family = AF_INET;
+                traceEvent(TRACE_INFO, "supernode2sock resolves supernode IPv4 address for %s", host_buf);
+                rv = 0;
+            } else {
+                traceEvent(TRACE_WARNING, "supernode2sock fails to resolve supernode address for %s", host_buf);
+                rv = -1;
+            }
+            freeaddrinfo(ainfo); /* free everything allocated by getaddrinfo(). */
+        } else {
+            traceEvent(TRACE_WARNING, "supernode2sock fails to resolve supernode host %s, %d: %s", host_buf, nameerr, gai_strerror(nameerr));
+            rv = -2;
+        }
+    } else {
+        traceEvent(TRACE_WARNING, "supernode2sock sees malformed supernode parameter (-l <host:port>) %s", addrIn);
+        rv = -3;
     }
 
     ainfo = NULL;

@@ -506,7 +506,7 @@ static ssize_t sendto_fd (n2n_sn_t *sss,
     n2n_tcp_connection_t *conn;
 
     sent = sendto(socket_fd, (void *)pktbuf, pktsize, 0 /* flags */,
-                  socket, sizeof(struct sockaddr_in));
+                  socket, sizeof(struct sockaddr_storage));
 
     if((sent <= 0) && (errno)) {
         char * c = strerror(errno);
@@ -587,12 +587,12 @@ static ssize_t sendto_peer (n2n_sn_t *sss,
                             size_t pktsize) {
 
     n2n_sock_str_t sockbuf;
+    struct sockaddr_storage sockaddr_buf;
 
-    if(AF_INET == peer->sock.family) {
+    if((AF_INET == peer->sock.family) || (AF_INET6 == peer->sock.family)) {
 
-        // network order socket
-        struct sockaddr_in socket;
-        fill_sockaddr((struct sockaddr *)&socket, sizeof(socket), &(peer->sock));
+        // network order socket (dual-stack: v4 is written as v4-mapped form)
+        fill_sockaddr((struct sockaddr *)&sockaddr_buf, sizeof(sockaddr_buf), &(peer->sock));
 
         traceEvent(TRACE_DEBUG, "sent %lu bytes to [%s]",
                    pktsize,
@@ -600,9 +600,8 @@ static ssize_t sendto_peer (n2n_sn_t *sss,
 
         return sendto_sock(sss,
                            (peer->socket_fd >= 0) ? peer->socket_fd : sss->sock,
-                           (const struct sockaddr*)&socket, pktbuf, pktsize);
+                           (const struct sockaddr*)&sockaddr_buf, pktbuf, pktsize);
     } else {
-        /* AF_INET6 not implemented */
         errno = EAFNOSUPPORT;
         return -1;
     }

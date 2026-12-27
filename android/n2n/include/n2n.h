@@ -157,6 +157,8 @@ char* sock_to_cstr (n2n_sock_str_t out,
                     const n2n_sock_t * sock);
 char * ip_subnet_to_str (dec_ip_bit_str_t buf, const n2n_ip_subnet_t *ipaddr);
 SOCKET open_socket (int local_port, in_addr_t address, int type);
+/* 双栈版本：addr6 为 NULL 表示绑定所有地址（::），IPv4 也以 v4-mapped 形式被同一 socket 接收 */
+SOCKET open_socket_ex (int local_port, const struct in6_addr *addr6, int type);
 int sock_equal (const n2n_sock_t * a,
                 const n2n_sock_t * b);
 

@@ -686,17 +686,22 @@ int fill_sockaddr (struct sockaddr * addr,
     int retval = -1;
 
     if(AF_INET == sock->family) {
-        if(addrlen >= sizeof(struct sockaddr_in)) {
-            struct sockaddr_in * si = (struct sockaddr_in *)addr;
-            si->sin_family = sock->family;
-            si->sin_port = htons(sock->port);
-            memcpy(&(si->sin_addr.s_addr), sock->addr.v4, IPV4_SIZE);
+        /* socket 都是 AF_INET6 双栈，IPv4 目标统一写成 v4-mapped 形式 */
+        if(addrlen >= sizeof(struct sockaddr_in6)) {
+            struct sockaddr_in6 * si = (struct sockaddr_in6 *)addr;
+            memset(si, 0, sizeof(struct sockaddr_in6));
+            si->sin6_family = AF_INET6;
+            si->sin6_port = htons(sock->port);
+            si->sin6_addr.s6_addr[10] = 0xff;
+            si->sin6_addr.s6_addr[11] = 0xff;
+            memcpy(&(si->sin6_addr.s6_addr[12]), sock->addr.v4, IPV4_SIZE);
             retval = 0;
         }
     }
     if(AF_INET6 == sock->family) {
         if(addrlen >= sizeof(struct sockaddr_in6)) {
             struct sockaddr_in6 * si = (struct sockaddr_in6 *)addr;
+            memset(si, 0, sizeof(struct sockaddr_in6));
             si->sin6_family = sock->family;
             si->sin6_port = htons(sock->port);
             memcpy(&(si->sin6_addr.s6_addr), sock->addr.v6, IPV6_SIZE);
@@ -722,6 +727,22 @@ int fill_n2nsock (n2n_sock_t* sock, const struct sockaddr* sa) {
         case AF_INET6: {
             sock->port = ntohs(((struct sockaddr_in6*)sa)->sin6_port);
             memcpy(sock->addr.v6, &((struct sockaddr_in6*)sa)->sin6_addr.s6_addr, sizeof(struct in6_addr));
+            /* 来自 IPv4 对端的包在双栈 socket 上是 v4-mapped，归一化回 AF_INET，
+             * 这样对老版本纯 IPv4 客户端才不会下发它们看不懂的 v6 地址 */
+            {
+                const uint8_t * s6 = ((struct sockaddr_in6*)sa)->sin6_addr.s6_addr;
+                int i, zero12 = 1;
+                for(i = 0; i < 10; i++) {
+                    if(s6[i]) {
+                        zero12 = 0;
+                        break;
+                    }
+                }
+                if(zero12 && (s6[10] == 0xff) && (s6[11] == 0xff)) {
+                    memcpy(sock->addr.v4, &(s6[12]), IPV4_SIZE);
+                    sock->family = AF_INET;
+                }
+            }
             break;
         }
         default:
