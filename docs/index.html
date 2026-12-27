@@ -25,6 +25,7 @@
       <a href="#faq" data-i18n="nav-faq">常见问题</a>
       <a class="gh" href="https://zgs7157.github.io/n2n-lan/" data-i18n="nav-free">免费版 ↗</a>
       <a class="pro" href="https://zgs7157.github.io/n2n-lan-pro/" data-i18n="nav-pro">Pro 版 ↗</a>
+      <a class="pro" href="https://n2n-lan-android-pro.pages.dev/" data-i18n="nav-android-pro">Pro 安卓 ↗</a>
       <a class="gh" href="https://github.com/zgs7157/n2n-lan-android" target="_blank" rel="noopener" data-i18n="nav-gh">GitHub</a>
       <button class="lang-btn" id="langBtn" aria-label="切换语言">EN</button>
     </div>
@@ -259,9 +260,10 @@
   <div class="wrap">
     <div class="pro-banner">
       <div class="txt">
-        <b data-i18n="cross-t">电脑端才是主力</b>
-        <span data-i18n="cross-p">安卓版负责把手机接进房间；创建房间、房间成员面板、网络诊断与连接审计在电脑端的免费版和 Pro 版里。</span>
+        <b data-i18n="cross-t">想要更多就装安卓 Pro 版</b>
+        <span data-i18n="cross-p">这一版只做「把手机接进房间」；附近房间一键加入、房间成员、连接审计、网络诊断和可调 MTU 在安卓 Pro 版里，两个包可以同时装。</span>
       </div>
+      <a class="btn ghost" href="https://n2n-lan-android-pro.pages.dev/" data-i18n="cross-android-pro">安卓 Pro 版官网</a>
       <a class="btn ghost" href="https://zgs7157.github.io/n2n-lan/" data-i18n="cross-free">免费版官网</a>
       <a class="btn ghost" href="https://zgs7157.github.io/n2n-lan-pro/" data-i18n="cross-pro">Pro 版官网</a>
     </div>
@@ -275,6 +277,7 @@
       <a href="https://github.com/zgs7157/n2n-lan-android" target="_blank" rel="noopener" data-i18n="foot-gh">GitHub</a>
       <a href="https://zgs7157.github.io/n2n-lan/" data-i18n="foot-free">免费版</a>
       <a href="https://zgs7157.github.io/n2n-lan-pro/" data-i18n="foot-pro">Pro 版</a>
+      <a href="https://n2n-lan-android-pro.pages.dev/" data-i18n="foot-android-pro">安卓 Pro 版</a>
       <a href="https://github.com/zgs7157/n2n-lan-android/releases" target="_blank" rel="noopener" data-i18n="foot-rel">Release</a>
     </div>
   </div>
@@ -286,7 +289,7 @@
     zh: {},
     en: {
       "nav-features":"Features","nav-interop":"With PC","nav-download":"Download","nav-start":"Get started","nav-faq":"FAQ",
-      "nav-free":"Free ↗","nav-pro":"Pro ↗","nav-gh":"GitHub",
+      "nav-free":"Free ↗","nav-pro":"Pro ↗","nav-android-pro":"Pro Android ↗","nav-gh":"GitHub",
       "kicker":"ANDROID · NO ROOT · SAME ROOM AS PC",
       "hero-h1-1":"No root needed on","hero-h1-2":"your phone to join","hero-h1-3":"the same room",
       "hero-sub":"The Android client for n2n-lan. It builds a layer-3 tunnel with the system VpnService and embeds the n2n engine — no root, no TAP driver. The 8-character room code is identical to the desktop builds, so phone and PC share one virtual LAN and can ping each other.",
@@ -327,10 +330,11 @@
       "q4-t":"Does the phone need the same Wi-Fi as the PC?","q4-p":"No. Both peers register with a supernode and punch through; mobile data works too. If punching fails the app falls back to relay.",
       "q5-t":"When do I need my own supernode?","q5-p":"When you want stable latency without a public server of your own. Shared public nodes may be rate-limited and others could see the traffic, so avoid private or sensitive files.",
       "q6-t":"Does it keep the VPN on forever?","q6-p":"No. Tapping Disconnect restores everything, and the app does not run in the background.",
-      "cross-t":"The desktop build is the main app","cross-p":"Android joins the phone to the room; creating rooms, the member panel, diagnostics and audit live in the Free and Pro desktop editions.",
+      "cross-t":"Want more? Install the Pro Android build","cross-p":"This build only puts the phone into a room; one-tap nearby rooms, member panel, audit, diagnostics and adjustable MTU live in the Pro Android build, and both can be installed side by side.",
+      "cross-android-pro":"Pro Android site",
       "cross-free":"Free edition","cross-pro":"Pro edition",
       "foot-license":"GPL-3.0 · bundles upstream n2n v3.1.1 · this page is open source like the project",
-      "foot-gh":"GitHub","foot-free":"Free","foot-pro":"Pro","foot-rel":"Releases"
+      "foot-gh":"GitHub","foot-free":"Free","foot-pro":"Pro","foot-android-pro":"Pro Android","foot-rel":"Releases"
     }
   };
 
