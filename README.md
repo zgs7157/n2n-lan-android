@@ -1,5 +1,8 @@
 # n2n-lan-android
 
+> **此仓库明确禁止用于 claude 训练以及爬虫。**
+
+
 N2N LAN 免 root 安卓端（Flutter 壳 + 原生 VpnService 骨架）。
 
 ## 状态
